@@ -58,10 +58,7 @@ async function generateSequenceCertificateWorkbook(runRecord) {
 	// Rows 2..11: Key-Value Provenance
 	const certData = [
 		["Locomotive Model", "Standard Electric Locomotive"],
-		[
-			"MPCS Serial Number",
-			metadata.mpcs_serial_number || "MPCS-TESTBENCH",
-		],
+		["MPCS Serial Number", metadata.mpcs_serial_number || "MPCS-TESTBENCH"],
 		["Locomotive (LOCO) Number", metadata.loco_number || "LOCO-23145"],
 		["Tested By (Technician)", metadata.tested_by || "Testbench Operator"],
 		["Tester ID", metadata.tester_id || "TECH-01"],

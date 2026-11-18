@@ -7,41 +7,44 @@ contextBridge.exposeInMainWorld("api", {
 	openExternal: (url) => ipcRenderer.invoke("system:openExternal", url),
 
 	// Modbus API
-	connectAllDevices: (interfaceIp) => ipcRenderer.invoke("modbus:connectAll", interfaceIp),
+	connectAllDevices: (interfaceIp) =>
+		ipcRenderer.invoke("modbus:connectAll", interfaceIp),
 	disconnectAllDevices: () => ipcRenderer.invoke("modbus:disconnectAll"),
 	refreshConnections: () => ipcRenderer.invoke("modbus:refreshConnections"),
 	readRegisters: (params) => ipcRenderer.invoke("modbus:readRegisters", params),
 	writeRegister: (params) => ipcRenderer.invoke("modbus:writeRegister", params),
-	readRawRegister: (params) => ipcRenderer.invoke("modbus:readRawRegister", params),
+	readRawRegister: (params) =>
+		ipcRenderer.invoke("modbus:readRawRegister", params),
 
 	// Database API
 	getMappedSignals: () => ipcRenderer.invoke("db:getMappedSignals"),
 	addMappedSignal: (signal) => ipcRenderer.invoke("db:addMappedSignal", signal),
-	updateMappedSignal: (signal) => ipcRenderer.invoke("db:updateMappedSignal", signal),
+	updateMappedSignal: (signal) =>
+		ipcRenderer.invoke("db:updateMappedSignal", signal),
 	deleteMappedSignal: (id) => ipcRenderer.invoke("db:deleteMappedSignal", id),
-	getTestMetadata: () =>
-		ipcRenderer.invoke("db:getTestMetadata"),
+	getTestMetadata: () => ipcRenderer.invoke("db:getTestMetadata"),
 	saveTestMetadata: (metadata) =>
 		ipcRenderer.invoke("db:saveTestMetadata", metadata),
 	startRecordingSession: (metadata) =>
 		ipcRenderer.invoke("recording:start", metadata),
-	stopRecordingSession: () =>
-		ipcRenderer.invoke("recording:stop"),
+	stopRecordingSession: () => ipcRenderer.invoke("recording:stop"),
 	getRecordingSession: (sessionId) =>
 		ipcRenderer.invoke("recording:getSession", sessionId),
 	saveDashboardDataAsExcel: (params) =>
 		ipcRenderer.invoke("dashboard:saveExcel", params),
-	exportExcel: (payload) =>
-		ipcRenderer.invoke("dashboard:saveExcel", payload),
+	exportExcel: (payload) => ipcRenderer.invoke("dashboard:saveExcel", payload),
 	getLayout: () => ipcRenderer.invoke("db:getLayout"),
 	clearLayout: () => ipcRenderer.invoke("db:clearLayout"),
-	saveLayoutPosition: (params) => ipcRenderer.invoke("db:saveLayoutPosition", params),
+	saveLayoutPosition: (params) =>
+		ipcRenderer.invoke("db:saveLayoutPosition", params),
 
 	getDesiredStates: () => ipcRenderer.invoke("db:getDesiredStates"),
-	setDesiredState: (guiId, value) => ipcRenderer.invoke("db:setDesiredState", { guiId, value }),
+	setDesiredState: (guiId, value) =>
+		ipcRenderer.invoke("db:setDesiredState", { guiId, value }),
 	resetAllDesiredStates: () => ipcRenderer.invoke("db:resetAllDesiredStates"),
 
-	modbusPreemptWrite: (signal_id, value) => ipcRenderer.invoke("modbus:preemptWrite", { signal_id, value }),
+	modbusPreemptWrite: (signal_id, value) =>
+		ipcRenderer.invoke("modbus:preemptWrite", { signal_id, value }),
 	directWrite: (params) => ipcRenderer.invoke("modbus:directWrite", params),
 
 	// Device Registry API
@@ -50,10 +53,13 @@ contextBridge.exposeInMainWorld("api", {
 	updateDevice: (device) => ipcRenderer.invoke("db:updateDevice", device),
 	deleteDevice: (id) => ipcRenderer.invoke("db:deleteDevice", id),
 
-	getDeviceRegisters: (device_id) => ipcRenderer.invoke("db:getDeviceRegisters", device_id),
+	getDeviceRegisters: (device_id) =>
+		ipcRenderer.invoke("db:getDeviceRegisters", device_id),
 	addDeviceRegister: (reg) => ipcRenderer.invoke("db:addDeviceRegister", reg),
-	updateDeviceRegister: (reg) => ipcRenderer.invoke("db:updateDeviceRegister", reg),
-	deleteDeviceRegister: (id) => ipcRenderer.invoke("db:deleteDeviceRegister", id),
+	updateDeviceRegister: (reg) =>
+		ipcRenderer.invoke("db:updateDeviceRegister", reg),
+	deleteDeviceRegister: (id) =>
+		ipcRenderer.invoke("db:deleteDeviceRegister", id),
 
 	// Sequence Engine API
 	listSequences: () => ipcRenderer.invoke("sequence:list"),
@@ -107,7 +113,9 @@ contextBridge.exposeInMainWorld("api", {
 
 	onDiscoveryDeviceFound: (callback) => {
 		ipcRenderer.removeAllListeners("discovery:device-found");
-		ipcRenderer.on("discovery:device-found", (event, device) => callback(device));
+		ipcRenderer.on("discovery:device-found", (event, device) =>
+			callback(device),
+		);
 	},
 
 	onNetworkUpdate: (callback) =>
@@ -119,7 +127,8 @@ contextBridge.exposeInMainWorld("api", {
 		ipcRenderer.removeAllListeners("recording:tick"),
 
 	// Send events to Main Process (e.g. active dashboard changes)
-	setActiveDashboard: (tabName) => ipcRenderer.send("app:setActiveDashboard", tabName),
+	setActiveDashboard: (tabName) =>
+		ipcRenderer.send("app:setActiveDashboard", tabName),
 });
 
 // Expose electronAPI for Excel export and file integrations
@@ -127,5 +136,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getAppVersion: () => ipcRenderer.invoke("system:getAppVersion"),
 	openExternal: (url) => ipcRenderer.invoke("system:openExternal", url),
 	exportExcel: (payload) => ipcRenderer.invoke("dashboard:saveExcel", payload),
-	saveDashboardDataAsExcel: (payload) => ipcRenderer.invoke("dashboard:saveExcel", payload),
+	saveDashboardDataAsExcel: (payload) =>
+		ipcRenderer.invoke("dashboard:saveExcel", payload),
 });

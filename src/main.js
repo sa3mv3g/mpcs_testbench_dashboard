@@ -28,7 +28,9 @@ const ModbusDiscovery = require("./discovery");
 const ss = require("simple-statistics");
 const { SequenceRegistry } = require("./sequence-engine/registry");
 const { SequenceRunner } = require("./sequence-engine/runner");
-const { generateSequenceCertificateWorkbook } = require("./sequence-engine/exporter");
+const {
+	generateSequenceCertificateWorkbook,
+} = require("./sequence-engine/exporter");
 
 // Set Application User Model ID for Windows taskbar grouping and icon display
 if (app.setAppUserModelId) {
@@ -118,7 +120,9 @@ let activeRecordingSession = null; // Holds active 1 Hz recording session state
 let isShuttingDown = false; // Guards shutdown sequences
 
 // Sequence Engine Initialization
-const sequenceRegistry = new SequenceRegistry(path.join(__dirname, "sequences"));
+const sequenceRegistry = new SequenceRegistry(
+	path.join(__dirname, "sequences"),
+);
 sequenceRegistry.loadAll();
 
 const sequenceRunner = new SequenceRunner({
@@ -146,7 +150,9 @@ const sequenceRunner = new SequenceRunner({
 	getDeviceIp: async (devId) => {
 		try {
 			const devices = await db.getDevices();
-			const dev = devices.find((d) => d.id === devId || d.display_name === `Device ${devId}`);
+			const dev = devices.find(
+				(d) => d.id === devId || d.display_name === `Device ${devId}`,
+			);
 			return dev ? { ...dev, port: dev.port || 502 } : null;
 		} catch (e) {
 			return null;
@@ -1383,7 +1389,10 @@ ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 	const seq = sequenceRegistry.get(sequenceId);
 	if (!seq) {
 		log.error(`[IPC] sequence:start — sequence "${sequenceId}" not found`);
-		return { success: false, error: `Sequence "${sequenceId}" not found in registry` };
+		return {
+			success: false,
+			error: `Sequence "${sequenceId}" not found in registry`,
+		};
 	}
 	let metadata = {};
 	try {

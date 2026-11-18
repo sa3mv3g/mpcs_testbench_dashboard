@@ -22,21 +22,22 @@ window.openTab = function (evt, tabName) {
 	evt.currentTarget.className += " active";
 };
 
-window.showStatus = function(message, isError = false) {
-    const bar = document.getElementById('bottom-status-bar');
-    if (!bar) return;
-    bar.textContent = message;
-    bar.style.backgroundColor = isError ? '#dc3545' : '#333';
-    clearTimeout(window.statusTimeout);
-    window.statusTimeout = setTimeout(() => {
-        bar.textContent = 'Ready';
-        bar.style.backgroundColor = '#333';
-    }, 4000);
+window.showStatus = function (message, isError = false) {
+	const bar = document.getElementById("bottom-status-bar");
+	if (!bar) return;
+	bar.textContent = message;
+	bar.style.backgroundColor = isError ? "#dc3545" : "#333";
+	clearTimeout(window.statusTimeout);
+	window.statusTimeout = setTimeout(() => {
+		bar.textContent = "Ready";
+		bar.style.backgroundColor = "#333";
+	}, 4000);
 };
 
 document.addEventListener("DOMContentLoaded", async () => {
 	// Populate App Version
-	const getVersionFn = window.api?.getAppVersion || window.electronAPI?.getAppVersion;
+	const getVersionFn =
+		window.api?.getAppVersion || window.electronAPI?.getAppVersion;
 	if (getVersionFn) {
 		try {
 			const version = await getVersionFn();
@@ -55,12 +56,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	// --- External Links Delegate Handler ---
 	document.addEventListener("click", (e) => {
-		const link = e.target.closest("a.external-link, a[href^='http://'], a[href^='https://']");
+		const link = e.target.closest(
+			"a.external-link, a[href^='http://'], a[href^='https://']",
+		);
 		if (link) {
 			e.preventDefault();
 			const url = link.getAttribute("href");
 			if (url) {
-				const openFn = (window.api && window.api.openExternal) || (window.electronAPI && window.electronAPI.openExternal);
+				const openFn =
+					(window.api && window.api.openExternal) ||
+					(window.electronAPI && window.electronAPI.openExternal);
 				if (openFn) {
 					openFn(url);
 				}
@@ -113,7 +118,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const controlsContainer = document.getElementById("controls-container");
 
 	// --- Global Network State ---
-	const networkInterfaceSelect = document.getElementById("network-interface-select");
+	const networkInterfaceSelect = document.getElementById(
+		"network-interface-select",
+	);
 	const btnConnect = document.getElementById("btn-network-connect");
 	const btnDisconnect = document.getElementById("btn-network-disconnect");
 	const btnRefresh = document.getElementById("btn-network-refresh");
@@ -122,7 +129,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	// Populate Network Interfaces
 	if (networkInterfaceSelect && window.api.getNetworkInterfaces) {
 		const interfaces = await window.api.getNetworkInterfaces();
-		interfaces.forEach(iface => {
+		interfaces.forEach((iface) => {
 			const opt = document.createElement("option");
 			opt.value = iface.address;
 			opt.textContent = `${iface.name} - ${iface.address}`;
@@ -131,7 +138,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	btnConnect.addEventListener("click", async () => {
-		const interfaceIp = networkInterfaceSelect ? networkInterfaceSelect.value : null;
+		const interfaceIp = networkInterfaceSelect
+			? networkInterfaceSelect.value
+			: null;
 		if (!interfaceIp) {
 			window.showStatus("Please select a network interface", true);
 			return;
@@ -141,7 +150,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		networkInterfaceSelect.disabled = true;
 		statusText.textContent = "Discovering...";
 		statusText.style.color = "#17a2b8"; // Info color
-		
+
 		const res = await window.api.connectAllDevices(interfaceIp);
 		if (res && res.success) {
 			btnConnect.style.display = "none";
@@ -151,13 +160,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 			btnConnect.disabled = false;
 			statusText.textContent = "Connected (Polling)";
 			statusText.style.color = "#28a745"; // Green
-			
+
 			// Refresh UI tables to show newly discovered IPs
-			if (typeof loadDevices === 'function') loadDevices();
-			if (typeof loadMappedSignalsForCal === 'function') loadMappedSignalsForCal();
-			if (typeof window.renderManualDashboard === 'function') window.renderManualDashboard();
+			if (typeof loadDevices === "function") loadDevices();
+			if (typeof loadMappedSignalsForCal === "function")
+				loadMappedSignalsForCal();
+			if (typeof window.renderManualDashboard === "function")
+				window.renderManualDashboard();
 		} else {
-			statusText.textContent = res && res.error ? `Error: ${res.error}` : "Error Connecting";
+			statusText.textContent =
+				res && res.error ? `Error: ${res.error}` : "Error Connecting";
 			statusText.style.color = "#dc3545"; // Red
 			btnConnect.disabled = false;
 			networkInterfaceSelect.disabled = false;
@@ -178,11 +190,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 			btnDisconnect.disabled = false;
 			statusText.textContent = "Disconnected";
 			statusText.style.color = "#dc3545";
-			
+
 			// Refresh UI tables to show cleared IPs
-			if (typeof loadDevices === 'function') loadDevices();
-			if (typeof loadMappedSignalsForCal === 'function') loadMappedSignalsForCal();
-			if (typeof window.renderManualDashboard === 'function') window.renderManualDashboard();
+			if (typeof loadDevices === "function") loadDevices();
+			if (typeof loadMappedSignalsForCal === "function")
+				loadMappedSignalsForCal();
+			if (typeof window.renderManualDashboard === "function")
+				window.renderManualDashboard();
 		} else {
 			statusText.textContent = "Error Disconnecting";
 			btnDisconnect.disabled = false;
@@ -192,24 +206,32 @@ document.addEventListener("DOMContentLoaded", async () => {
 	btnRefresh.addEventListener("click", async () => {
 		btnRefresh.disabled = true;
 		await window.api.refreshConnections();
-		
+
 		// Refresh UI tables
-		if (typeof loadDevices === 'function') loadDevices();
-		if (typeof loadMappedSignalsForCal === 'function') loadMappedSignalsForCal();
-		if (typeof window.renderManualDashboard === 'function') window.renderManualDashboard();
-		
+		if (typeof loadDevices === "function") loadDevices();
+		if (typeof loadMappedSignalsForCal === "function")
+			loadMappedSignalsForCal();
+		if (typeof window.renderManualDashboard === "function")
+			window.renderManualDashboard();
+
 		setTimeout(() => {
 			btnRefresh.disabled = false;
 		}, 1000);
 	});
 
 	// --- Live Device Status Monitoring ---
-	const liveDeviceStatusContainer = document.getElementById("live-device-status");
-	
+	const liveDeviceStatusContainer =
+		document.getElementById("live-device-status");
+
 	// Stream Discovery devices
 	if (window.api.onDiscoveryDeviceFound) {
 		window.api.onDiscoveryDeviceFound((device) => {
-			if (liveDeviceStatusContainer.innerHTML.includes("No devices registered") || liveDeviceStatusContainer.innerHTML.includes("No devices discovered yet")) {
+			if (
+				liveDeviceStatusContainer.innerHTML.includes("No devices registered") ||
+				liveDeviceStatusContainer.innerHTML.includes(
+					"No devices discovered yet",
+				)
+			) {
 				liveDeviceStatusContainer.innerHTML = "";
 			}
 			const div = document.createElement("div");
@@ -229,21 +251,31 @@ document.addEventListener("DOMContentLoaded", async () => {
 		window.api.onNetworkUpdate((statuses) => {
 			liveDeviceStatusContainer.innerHTML = "";
 			if (!statuses || statuses.length === 0) {
-				liveDeviceStatusContainer.innerHTML = "<span style='color:#666; font-size:12px;'>No devices registered</span>";
+				liveDeviceStatusContainer.innerHTML =
+					"<span style='color:#666; font-size:12px;'>No devices registered</span>";
 				return;
 			}
-			statuses.forEach(s => {
-				const color = s.state === 'LIVE' ? "#28a745" : (s.state === 'PROBATION' ? "#ffc107" : "#dc3545");
-				const age = s.lastResponseAt ? ((Date.now() - s.lastResponseAt)/1000).toFixed(1) + 's ago' : 'never';
+			statuses.forEach((s) => {
+				const color =
+					s.state === "LIVE"
+						? "#28a745"
+						: s.state === "PROBATION"
+							? "#ffc107"
+							: "#dc3545";
+				const age = s.lastResponseAt
+					? ((Date.now() - s.lastResponseAt) / 1000).toFixed(1) + "s ago"
+					: "never";
 				const details = `[${s.state}] Age: ${age} | TOs: ${s.consecutiveTimeouts} | TIDs: ${s.tidMismatches} | BO: ${s.backoffIndex}`;
-				
-				const label = s.error ? `Unit ${s.unitId} (${s.ip}:${s.port}) <span style="color:#dc3545;font-weight:bold;">[${s.error}]</span>` : `Unit ${s.unitId} (${s.ip}:${s.port})`;
+
+				const label = s.error
+					? `Unit ${s.unitId} (${s.ip}:${s.port}) <span style="color:#dc3545;font-weight:bold;">[${s.error}]</span>`
+					: `Unit ${s.unitId} (${s.ip}:${s.port})`;
 				const div = document.createElement("div");
 				div.style.display = "flex";
 				div.style.alignItems = "center";
 				div.style.fontSize = "12px";
 				div.style.marginRight = "10px";
-	               // Show details on hover instead of alert popup
+				// Show details on hover instead of alert popup
 				div.title = `${details} | Queue: ${s.queueDepth}`;
 				div.innerHTML = `
 					<div style="width:10px; height:10px; border-radius:50%; background-color:${color}; margin-right:5px;"></div>
@@ -261,27 +293,30 @@ document.addEventListener("DOMContentLoaded", async () => {
 				const el = document.getElementById(guiId);
 				if (!el) return;
 
-				const feedbackDot = document.getElementById(guiId.replace('do-', 'do-fb-').replace('ao-', 'ao-fb-'));
+				const feedbackDot = document.getElementById(
+					guiId.replace("do-", "do-fb-").replace("ao-", "ao-fb-"),
+				);
 
-				if (guiId.startsWith('do-') || guiId.startsWith('ao-')) {
+				if (guiId.startsWith("do-") || guiId.startsWith("ao-")) {
 					// Update feedback dot for output controls
 					if (feedbackDot) {
-						feedbackDot.className = 'v2-feedback-dot'; // Reset classes
+						feedbackDot.className = "v2-feedback-dot"; // Reset classes
 						feedbackDot.title = `State: ${confirmationState}`;
-						if (confirmationState === 'PENDING') {
-							feedbackDot.classList.add('pending');
-						} else if (confirmationState === 'MISMATCH') {
-							feedbackDot.classList.add('mismatch');
-						} else if (confirmationState === 'FAULT') {
-							feedbackDot.classList.add('fault');
+						if (confirmationState === "PENDING") {
+							feedbackDot.classList.add("pending");
+						} else if (confirmationState === "MISMATCH") {
+							feedbackDot.classList.add("mismatch");
+						} else if (confirmationState === "FAULT") {
+							feedbackDot.classList.add("fault");
 						}
 					}
-				} else if (guiId.startsWith('di-')) {
+				} else if (guiId.startsWith("di-")) {
 					// webaudio-switch (enable=0) used as LED indicator
 					el.value = processValue ? 1 : 0;
-				} else if (guiId.startsWith('ai-')) {
+				} else if (guiId.startsWith("ai-")) {
 					// webaudio-param used as read-only numeric display
-					el.value = typeof processValue === 'number' ? processValue.toFixed(1) : "0.0";
+					el.value =
+						typeof processValue === "number" ? processValue.toFixed(1) : "0.0";
 				}
 			});
 		});
@@ -291,23 +326,26 @@ document.addEventListener("DOMContentLoaded", async () => {
 	// Helper to fetch the dynamic IP of a device from the database
 	const getDeviceIp = async (devId) => {
 		const devices = await window.api.getDevices();
-		const dev = devices.find(d => d.id === devId);
+		const dev = devices.find((d) => d.id === devId);
 		return dev ? dev.ip : null;
 	};
 
 	/* Digital output switches (webaudio-switch) — writeCoil on change */
-	document.querySelectorAll('.v2-do-switch').forEach(sw => {
-		sw.addEventListener('change', async (e) => {
-			const dev    = parseInt(e.target.dataset.dev,  10);
-			const addr   = parseInt(e.target.dataset.addr, 10);
-			const val    = e.target.value;          // webaudio-switch: 0 or 1
+	document.querySelectorAll(".v2-do-switch").forEach((sw) => {
+		sw.addEventListener("change", async (e) => {
+			const dev = parseInt(e.target.dataset.dev, 10);
+			const addr = parseInt(e.target.dataset.addr, 10);
+			const val = e.target.value; // webaudio-switch: 0 or 1
 			const prevVal = val ? 0 : 1;
-			const guiId  = e.target.id;
+			const guiId = e.target.id;
 
 			const ip = await getDeviceIp(dev);
 			if (!ip) {
-				window.showStatus(`Cannot write: Device ${dev} is not configured or offline`, true);
-				if (typeof e.target.setValue === 'function') {
+				window.showStatus(
+					`Cannot write: Device ${dev} is not configured or offline`,
+					true,
+				);
+				if (typeof e.target.setValue === "function") {
 					e.target.setValue(prevVal, false);
 				} else {
 					e.target.value = prevVal;
@@ -316,15 +354,21 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 
 			const res = await window.api.directWrite({
-				ip: ip, port: 502,
-				fc: 'writeCoil', address: addr, value: !!val,
-				unitId: dev
+				ip: ip,
+				port: 502,
+				fc: "writeCoil",
+				address: addr,
+				value: !!val,
+				unitId: dev,
 			});
 
 			if (!res || !res.success) {
-				const errMsg = res && res.error ? res.error : `Device ${dev} is offline or write failed`;
+				const errMsg =
+					res && res.error
+						? res.error
+						: `Device ${dev} is offline or write failed`;
 				window.showStatus(`Cannot write: ${errMsg}`, true);
-				if (typeof e.target.setValue === 'function') {
+				if (typeof e.target.setValue === "function") {
 					e.target.setValue(prevVal, false);
 				} else {
 					e.target.value = prevVal;
@@ -338,44 +382,55 @@ document.addEventListener("DOMContentLoaded", async () => {
 	});
 
 	/* Analog output sliders (webaudio-slider) — writeRegister on change */
-	document.querySelectorAll('.v2-ao-slider').forEach(slider => {
+	document.querySelectorAll(".v2-ao-slider").forEach((slider) => {
 		slider.dataset.lastVal = slider.value || 0;
-		slider.addEventListener('change', async (e) => {
+		slider.addEventListener("change", async (e) => {
 			/* webaudio-slider fires 'change' continuously while dragging and
 			 * on release. We write on every change for live feel. */
-			const dev    = parseInt(e.target.dataset.dev,  10);
-			const addr   = parseInt(e.target.dataset.addr, 10);
+			const dev = parseInt(e.target.dataset.dev, 10);
+			const addr = parseInt(e.target.dataset.addr, 10);
 			const rawVal = Math.round(e.target.value);
-			const prevVal = parseFloat(e.target.dataset.lastVal != null ? e.target.dataset.lastVal : 0);
-			const guiId  = e.target.id;
+			const prevVal = parseFloat(
+				e.target.dataset.lastVal != null ? e.target.dataset.lastVal : 0,
+			);
+			const guiId = e.target.id;
 
 			const ip = await getDeviceIp(dev);
 			if (!ip) {
-				window.showStatus(`Cannot write: Device ${dev} is not configured or offline`, true);
-				if (typeof e.target.setValue === 'function') {
+				window.showStatus(
+					`Cannot write: Device ${dev} is not configured or offline`,
+					true,
+				);
+				if (typeof e.target.setValue === "function") {
 					e.target.setValue(prevVal, false);
 				} else {
 					e.target.value = prevVal;
 				}
-				e.target.dispatchEvent(new Event('input'));
+				e.target.dispatchEvent(new Event("input"));
 				return;
 			}
 
 			const res = await window.api.directWrite({
-				ip: ip, port: 502,
-				fc: 'writeRegister', address: addr, value: rawVal,
-				unitId: dev
+				ip: ip,
+				port: 502,
+				fc: "writeRegister",
+				address: addr,
+				value: rawVal,
+				unitId: dev,
 			});
 
 			if (!res || !res.success) {
-				const errMsg = res && res.error ? res.error : `Device ${dev} is offline or write failed`;
+				const errMsg =
+					res && res.error
+						? res.error
+						: `Device ${dev} is offline or write failed`;
 				window.showStatus(`Cannot write: ${errMsg}`, true);
-				if (typeof e.target.setValue === 'function') {
+				if (typeof e.target.setValue === "function") {
 					e.target.setValue(prevVal, false);
 				} else {
 					e.target.value = prevVal;
 				}
-				e.target.dispatchEvent(new Event('input'));
+				e.target.dispatchEvent(new Event("input"));
 				return;
 			}
 
@@ -387,7 +442,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	// --- Set sprite src from preloaded data URIs (avoids Electron path issues) ---
 	if (window.SWITCH_METAL_SRC) {
-		document.querySelectorAll('.v2-do-switch').forEach(sw => {
+		document.querySelectorAll(".v2-do-switch").forEach((sw) => {
 			sw.src = window.SWITCH_METAL_SRC;
 		});
 	}
@@ -397,21 +452,23 @@ document.addEventListener("DOMContentLoaded", async () => {
 	// positioned in the top-right corner of the widget via CSS and is invisible
 	// in the SYNCED state, only appearing for PENDING/MISMATCH/FAULT.
 	const generateFeedbackDots = () => {
-		document.querySelectorAll('.v2-do-switch, .v2-ao-slider').forEach(control => {
-			const guiId = control.id;
-			const fbId = guiId.replace('do-', 'do-fb-').replace('ao-', 'ao-fb-');
+		document
+			.querySelectorAll(".v2-do-switch, .v2-ao-slider")
+			.forEach((control) => {
+				const guiId = control.id;
+				const fbId = guiId.replace("do-", "do-fb-").replace("ao-", "ao-fb-");
 
-			const dot = document.createElement('div');
-			dot.id = fbId;
-			dot.className = 'v2-feedback-dot';
-			dot.title = 'State: SYNCED';
+				const dot = document.createElement("div");
+				dot.id = fbId;
+				dot.className = "v2-feedback-dot";
+				dot.title = "State: SYNCED";
 
-			// The widget container holds the label, the control, and (for ao) the readout.
-			const widget = control.closest('.v2-widget');
-			if (widget) {
-				widget.appendChild(dot);
-			}
-		});
+				// The widget container holds the label, the control, and (for ao) the readout.
+				const widget = control.closest(".v2-widget");
+				if (widget) {
+					widget.appendChild(dot);
+				}
+			});
 	};
 	generateFeedbackDots();
 
@@ -422,16 +479,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const el = document.getElementById(guiId);
 			if (!el) continue;
 
-			if (guiId.startsWith('do-')) {
+			if (guiId.startsWith("do-")) {
 				// webaudio-switch: set .value (0 or 1)
-				if (typeof el.setValue === 'function') el.setValue(val ? 1 : 0, false);
+				if (typeof el.setValue === "function") el.setValue(val ? 1 : 0, false);
 				else el.value = val ? 1 : 0;
-			} else if (guiId.startsWith('ao-')) {
+			} else if (guiId.startsWith("ao-")) {
 				// webaudio-slider: set .value directly
 				el.dataset.lastVal = val;
-				if (typeof el.setValue === 'function') el.setValue(val, false);
+				if (typeof el.setValue === "function") el.setValue(val, false);
 				else el.value = val;
-				el.dispatchEvent(new Event('input'));
+				el.dispatchEvent(new Event("input"));
 			}
 		}
 	};
@@ -442,7 +499,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	let isDragging = false;
 	let currentWidget = null;
-	let offsetX = 0, offsetY = 0;
+	let offsetX = 0,
+		offsetY = 0;
 
 	// Drag events - DISABLED
 	/*
@@ -489,21 +547,26 @@ document.addEventListener("DOMContentLoaded", async () => {
 		const layout = await window.api.getLayout();
 
 		canvasContainer.innerHTML = "";
-		
-		let manual_dashboard_max_elements_horz = Math.floor(canvasContainer.clientWidth / 90) || 10;
-		if (manual_dashboard_max_elements_horz < 1) manual_dashboard_max_elements_horz = 1;
+
+		let manual_dashboard_max_elements_horz =
+			Math.floor(canvasContainer.clientWidth / 90) || 10;
+		if (manual_dashboard_max_elements_horz < 1)
+			manual_dashboard_max_elements_horz = 1;
 
 		for (let i = 0; i < signals.length; i++) {
 			const signal = signals[i];
-			
+
 			/*
 			 * The old condition rejected (0,0) as "uninitialized" because it was falsy.
 			 * A saved position is valid as long as the database row exists (pos != null).
 			 * Only fall back to the auto-grid when no DB row is present.
 			 */
-			let pos = layout.find(l => l.signal_id === signal.id);
+			let pos = layout.find((l) => l.signal_id === signal.id);
 			if (!pos) {
-				pos = { pos_x: 10 + (i % manual_dashboard_max_elements_horz) * 105, pos_y: 10 + parseInt(i / manual_dashboard_max_elements_horz) * 75 };
+				pos = {
+					pos_x: 10 + (i % manual_dashboard_max_elements_horz) * 105,
+					pos_y: 10 + parseInt(i / manual_dashboard_max_elements_horz) * 75,
+				};
 			}
 
 			const div = document.createElement("div");
@@ -525,8 +588,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				display.id = `ui-val-${signal.id}`;
 				display.textContent = "0.00";
 				div.appendChild(display);
-			} 
-			else if (signal.type === "analog-out") {
+			} else if (signal.type === "analog-out") {
 				// Number Write
 				const input = document.createElement("input");
 				input.type = "number";
@@ -534,25 +596,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 				input.style.width = "100%";
 				input.id = `ui-write-${signal.id}`;
 				input.value = "0.00";
-				
+
 				const btn = document.createElement("button");
 				btn.textContent = "SET";
 				btn.style.marginTop = "2px";
 				btn.style.fontSize = "10px";
 				btn.style.padding = "1px 4px";
-				btn.onclick = () => window.api.modbusPreemptWrite(signal.id, parseFloat(input.value));
+				btn.onclick = () =>
+					window.api.modbusPreemptWrite(signal.id, parseFloat(input.value));
 
 				div.appendChild(input);
 				div.appendChild(btn);
-			}
-			else if (signal.type === "digital-in") {
+			} else if (signal.type === "digital-in") {
 				// Digital Read (LED)
 				const led = document.createElement("div");
 				led.className = "svg-led led-off";
 				led.id = `ui-val-${signal.id}`;
 				div.appendChild(led);
-			}
-			else if (signal.type === "digital-out") {
+			} else if (signal.type === "digital-out") {
 				// Digital Write (Toggle)
 				const toggle = document.createElement("input");
 				toggle.type = "checkbox";
@@ -575,8 +636,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 	};
 	renderManualDashboard();
-	
-	document.getElementById("btn-refresh-layout").addEventListener("click", renderManualDashboard);
+
+	document
+		.getElementById("btn-refresh-layout")
+		.addEventListener("click", renderManualDashboard);
 
 	// --- Test Provenance Metadata Modal Handling ---
 	const modalMetadata = document.getElementById("modal-test-metadata");
@@ -640,7 +703,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const btnStopRecord = document.getElementById("btn-stop-record");
 	const recordingBanner = document.getElementById("recording-live-banner");
 	const recordingTimerEl = document.getElementById("recording-timer");
-	const recordingSampleCountEl = document.getElementById("recording-sample-count");
+	const recordingSampleCountEl = document.getElementById(
+		"recording-sample-count",
+	);
 
 	const modalPostRec = document.getElementById("modal-post-recording");
 	const postRecSummaryText = document.getElementById("post-rec-summary-text");
@@ -648,7 +713,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const postRecLoco = document.getElementById("post-rec-loco");
 	const postRecTester = document.getElementById("post-rec-tester");
 	const postRecSamples = document.getElementById("post-rec-samples");
-	const btnExportSessionExcel = document.getElementById("btn-export-session-excel");
+	const btnExportSessionExcel = document.getElementById(
+		"btn-export-session-excel",
+	);
 	const btnCloseExportModal = document.getElementById("btn-close-export-modal");
 
 	let currentExportSession = null;
@@ -663,9 +730,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 					recordingBanner.style.display = "inline-flex";
 					recordingTimerEl.textContent = "00:00:00";
 					recordingSampleCountEl.textContent = "(1 sample)";
-					window.showStatus("1 Hz recording session started — logging to SQLite database");
+					window.showStatus(
+						"1 Hz recording session started — logging to SQLite database",
+					);
 				} else {
-					window.showStatus(res && res.error ? `Error: ${res.error}` : "Failed to start recording", true);
+					window.showStatus(
+						res && res.error
+							? `Error: ${res.error}`
+							: "Failed to start recording",
+						true,
+					);
 				}
 			});
 		});
@@ -674,10 +748,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (window.api && window.api.onRecordingTick) {
 		window.api.onRecordingTick(({ sampleCount, elapsedSeconds }) => {
 			if (recordingTimerEl && window.DashboardExporter) {
-				recordingTimerEl.textContent = window.DashboardExporter.formatDuration(elapsedSeconds);
+				recordingTimerEl.textContent =
+					window.DashboardExporter.formatDuration(elapsedSeconds);
 			}
 			if (recordingSampleCountEl) {
-				recordingSampleCountEl.textContent = `(${sampleCount} sample${sampleCount === 1 ? '' : 's'})`;
+				recordingSampleCountEl.textContent = `(${sampleCount} sample${sampleCount === 1 ? "" : "s"})`;
 			}
 		});
 	}
@@ -691,19 +766,29 @@ document.addEventListener("DOMContentLoaded", async () => {
 				btnStartRecord.style.display = "inline-block";
 
 				currentExportSession = res.session;
-				const sampleCount = (res.session.samples && res.session.samples.length) || res.session.total_samples || 0;
-				const duration = window.DashboardExporter ? window.DashboardExporter.formatDuration(sampleCount) : `${sampleCount}s`;
+				const sampleCount =
+					(res.session.samples && res.session.samples.length) ||
+					res.session.total_samples ||
+					0;
+				const duration = window.DashboardExporter
+					? window.DashboardExporter.formatDuration(sampleCount)
+					: `${sampleCount}s`;
 
 				postRecSummaryText.textContent = `${sampleCount} samples recorded (${duration})`;
 				postRecMpcs.textContent = res.session.mpcs_serial_number || "N/A";
 				postRecLoco.textContent = res.session.loco_number || "N/A";
-				postRecTester.textContent = `${res.session.tested_by || 'N/A'} (${res.session.tester_id || 'N/A'})`;
+				postRecTester.textContent = `${res.session.tested_by || "N/A"} (${res.session.tester_id || "N/A"})`;
 				postRecSamples.textContent = `${sampleCount} samples @ 1 Hz`;
 
 				modalPostRec.style.display = "flex";
-				window.showStatus(`Recording stopped. Total ${sampleCount} samples recorded.`);
+				window.showStatus(
+					`Recording stopped. Total ${sampleCount} samples recorded.`,
+				);
 			} else {
-				window.showStatus(res && res.error ? `Error: ${res.error}` : "Failed to stop recording", true);
+				window.showStatus(
+					res && res.error ? `Error: ${res.error}` : "Failed to stop recording",
+					true,
+				);
 			}
 		});
 	}
@@ -717,7 +802,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (btnExportSessionExcel) {
 		btnExportSessionExcel.addEventListener("click", async () => {
 			if (!currentExportSession) return;
-			const exportFn = (window.electronAPI && window.electronAPI.exportExcel) ||
+			const exportFn =
+				(window.electronAPI && window.electronAPI.exportExcel) ||
 				(window.api && window.api.saveDashboardDataAsExcel) ||
 				(window.api && window.api.exportExcel);
 
@@ -729,7 +815,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const res = await exportFn({
 				metadata: currentExportSession,
 				sessionInfo: currentExportSession,
-				samples: currentExportSession.samples
+				samples: currentExportSession.samples,
 			});
 
 			if (res && res.success) {
@@ -737,7 +823,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 			} else if (res && res.canceled) {
 				window.showStatus("Save cancelled");
 			} else {
-				window.showStatus(res && res.error ? `Error: ${res.error}` : "Failed to save Excel workbook", true);
+				window.showStatus(
+					res && res.error
+						? `Error: ${res.error}`
+						: "Failed to save Excel workbook",
+					true,
+				);
 			}
 		});
 	}
@@ -748,9 +839,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 		btnSaveExcel.addEventListener("click", () => {
 			openMetadataModal(async (metadata) => {
 				const devices = await window.api.getDevices();
-				const snapshot = window.DashboardExporter.extractManualDashboardData(document, devices, metadata);
+				const snapshot = window.DashboardExporter.extractManualDashboardData(
+					document,
+					devices,
+					metadata,
+				);
 
-				const exportFn = (window.electronAPI && window.electronAPI.exportExcel) ||
+				const exportFn =
+					(window.electronAPI && window.electronAPI.exportExcel) ||
 					(window.api && window.api.saveDashboardDataAsExcel) ||
 					(window.api && window.api.exportExcel);
 
@@ -761,7 +857,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 				const res = await exportFn({
 					metadata,
-					snapshot
+					snapshot,
 				});
 
 				if (res && res.success) {
@@ -769,7 +865,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 				} else if (res && res.canceled) {
 					window.showStatus("Save cancelled");
 				} else {
-					window.showStatus(res && res.error ? `Error: ${res.error}` : "Failed to save Excel workbook", true);
+					window.showStatus(
+						res && res.error
+							? `Error: ${res.error}`
+							: "Failed to save Excel workbook",
+						true,
+					);
 				}
 			});
 		});
@@ -782,29 +883,35 @@ document.addEventListener("DOMContentLoaded", async () => {
 				await window.api.resetAllDesiredStates();
 
 				// Zero-out the UI elements immediately and set all feedback dots to PENDING.
-				for (const sw of document.querySelectorAll('.v2-do-switch')) {
-					await new Promise(resolve => setTimeout(resolve, 10));
-					if (typeof sw.setValue === 'function') sw.setValue(0, false);
+				for (const sw of document.querySelectorAll(".v2-do-switch")) {
+					await new Promise((resolve) => setTimeout(resolve, 10));
+					if (typeof sw.setValue === "function") sw.setValue(0, false);
 					else sw.value = 0;
-					const feedbackDot = document.getElementById(sw.id.replace('do-', 'do-fb-'));
+					const feedbackDot = document.getElementById(
+						sw.id.replace("do-", "do-fb-"),
+					);
 					if (feedbackDot) {
-						feedbackDot.className = 'v2-feedback-dot pending';
-						feedbackDot.title = 'State: PENDING';
+						feedbackDot.className = "v2-feedback-dot pending";
+						feedbackDot.title = "State: PENDING";
 					}
 				}
-				document.querySelectorAll('.v2-ao-slider').forEach(slider => {
+				document.querySelectorAll(".v2-ao-slider").forEach((slider) => {
 					slider.dataset.lastVal = 0;
-					if (typeof slider.setValue === 'function') slider.setValue(0, false);
+					if (typeof slider.setValue === "function") slider.setValue(0, false);
 					else slider.value = 0;
-					slider.dispatchEvent(new Event('input'));
-					const feedbackDot = document.getElementById(slider.id.replace('ao-', 'ao-fb-'));
+					slider.dispatchEvent(new Event("input"));
+					const feedbackDot = document.getElementById(
+						slider.id.replace("ao-", "ao-fb-"),
+					);
 					if (feedbackDot) {
-						feedbackDot.className = 'v2-feedback-dot pending';
-						feedbackDot.title = 'State: PENDING';
+						feedbackDot.className = "v2-feedback-dot pending";
+						feedbackDot.title = "State: PENDING";
 					}
 				});
 
-				window.showStatus("All states reset to default. Hardware will de-energize on the next polling tick.");
+				window.showStatus(
+					"All states reset to default. Hardware will de-energize on the next polling tick.",
+				);
 			}
 		});
 	}
@@ -815,7 +922,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 		try {
 			localStorage.setItem("manual_dashboard_label_version", activeVersion);
 		} catch (e) {
-			console.warn("Failed to save manual_dashboard_label_version to localStorage:", e);
+			console.warn(
+				"Failed to save manual_dashboard_label_version to localStorage:",
+				e,
+			);
 		}
 
 		const btnV2 = document.getElementById("btn-label-v2");
@@ -830,7 +940,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 		}
 
-		const resolver = window.resolveSignalLabel || (typeof resolveSignalLabel === "function" ? resolveSignalLabel : null);
+		const resolver =
+			window.resolveSignalLabel ||
+			(typeof resolveSignalLabel === "function" ? resolveSignalLabel : null);
 		if (resolver) {
 			const labels = document.querySelectorAll(".v2-widget-label");
 			labels.forEach((el) => {
@@ -999,7 +1111,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	const loadSequenceHistory = async () => {
-		if (!seqHistoryTbody || !window.api || !window.api.getSequenceHistory) return;
+		if (!seqHistoryTbody || !window.api || !window.api.getSequenceHistory)
+			return;
 		try {
 			const runs = await window.api.getSequenceHistory(20);
 			seqHistoryTbody.innerHTML = "";
@@ -1011,10 +1124,24 @@ document.addEventListener("DOMContentLoaded", async () => {
 			runs.forEach((r) => {
 				const tr = document.createElement("tr");
 				tr.style.borderBottom = "1px solid #f1f5f9";
-				const statusColor = r.status === "PASS" ? "#16a34a" : r.status === "FAIL" ? "#dc2626" : "#f59e0b";
-				const statusBg = r.status === "PASS" ? "#dcfce7" : r.status === "FAIL" ? "#fee2e2" : "#fef3c7";
-				const dateStr = r.started_at ? r.started_at.replace("T", " ").substring(0, 19) : "-";
-				const durStr = r.duration_ms ? `${(r.duration_ms / 1000).toFixed(1)}s` : "-";
+				const statusColor =
+					r.status === "PASS"
+						? "#16a34a"
+						: r.status === "FAIL"
+							? "#dc2626"
+							: "#f59e0b";
+				const statusBg =
+					r.status === "PASS"
+						? "#dcfce7"
+						: r.status === "FAIL"
+							? "#fee2e2"
+							: "#fef3c7";
+				const dateStr = r.started_at
+					? r.started_at.replace("T", " ").substring(0, 19)
+					: "-";
+				const durStr = r.duration_ms
+					? `${(r.duration_ms / 1000).toFixed(1)}s`
+					: "-";
 
 				tr.innerHTML = `
 					<td style="padding: 6px 8px; font-weight: bold; color: #64748b;">#${r.id}</td>
@@ -1062,7 +1189,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 			appendSeqLog(`=== STARTING SEQUENCE: ${seqId} ===`);
 			try {
-				await window.api.startSequence(seqId, { debugFreezeOnFailure: debugFreeze });
+				await window.api.startSequence(seqId, {
+					debugFreezeOnFailure: debugFreeze,
+				});
 			} catch (err) {
 				appendSeqLog(`[ERROR] ${err.message}`);
 			}
@@ -1101,12 +1230,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	if (window.api && window.api.onSequenceStepUpdate) {
 		window.api.onSequenceStepUpdate((data) => {
-			const { stepIndex, totalSteps, stepName, status, durationMs, error } = data;
+			const { stepIndex, totalSteps, stepName, status, durationMs, error } =
+				data;
 			if (seqStepCountLbl) {
 				seqStepCountLbl.textContent = `Step: ${stepIndex + 1} / ${totalSteps}`;
 			}
 			if (seqProgressBar && totalSteps > 0) {
-				const pct = Math.round(((stepIndex + (status === "PASS" ? 1 : 0.5)) / totalSteps) * 100);
+				const pct = Math.round(
+					((stepIndex + (status === "PASS" ? 1 : 0.5)) / totalSteps) * 100,
+				);
 				seqProgressBar.style.width = `${pct}%`;
 			}
 
@@ -1134,7 +1266,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				} else if (status === "PASS") {
 					badgeEl.innerHTML = `<span style="background: #bbf7d0; color: #166534; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">PASS</span>`;
 				} else if (status === "FAIL") {
-					badgeEl.innerHTML = `<span style="background: #fecaca; color: #991b1b; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;" title="${error || ''}">FAIL</span>`;
+					badgeEl.innerHTML = `<span style="background: #fecaca; color: #991b1b; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;" title="${error || ""}">FAIL</span>`;
 				}
 			}
 		});
@@ -1169,7 +1301,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (seqVerdictBadge) {
 				seqVerdictBadge.textContent = data.status;
 				seqVerdictBadge.style.backgroundColor =
-					data.status === "PASS" ? "#16a34a" : data.status === "FAIL" ? "#dc2626" : "#f59e0b";
+					data.status === "PASS"
+						? "#16a34a"
+						: data.status === "FAIL"
+							? "#dc2626"
+							: "#f59e0b";
 			}
 
 			if (seqStatusText) {
@@ -1199,7 +1335,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 			btnExportSeqExcel.disabled = true;
 			btnExportSeqExcel.textContent = "Generating Certificate...";
 			try {
-				const res = await window.api.exportSequenceCertificate(lastFinishedRunId);
+				const res =
+					await window.api.exportSequenceCertificate(lastFinishedRunId);
 				if (res && res.success) {
 					window.showStatus(`Test certificate exported: ${res.filePath}`);
 				} else if (res && !res.canceled) {
@@ -1224,7 +1361,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	window.selectDeviceForRaw = async (id, name, ip, port) => {
 		document.getElementById("raw-dev-id").value = id;
-		document.getElementById("raw-active-dev").textContent = `${name} (${ip}:${port})`;
+		document.getElementById("raw-active-dev").textContent =
+			`${name} (${ip}:${port})`;
 		currentRawDevIp = ip;
 		currentRawDevPort = port;
 		await loadRawRegisters(id);
@@ -1234,8 +1372,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 		const regs = await window.api.getDeviceRegisters(deviceId);
 		const tbody = document.getElementById("raw-reg-list");
 		tbody.innerHTML = "";
-		
-		regs.forEach(r => {
+
+		regs.forEach((r) => {
 			const tr = document.createElement("tr");
 			tr.innerHTML = `
 				<td>${r.type}</td>
@@ -1243,7 +1381,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				<td>${r.description}</td>
 				<td id="raw-val-${r.id}">--</td>
 				<td>
-					${(r.type === 'coil' || r.type === 'holding') ? `<input type="text" id="raw-input-${r.id}" style="width:50px" placeholder="val"/> <button onclick="writeRawRegister(${r.id}, '${r.type}', ${r.address})">W</button>` : 'ReadOnly'}
+					${r.type === "coil" || r.type === "holding" ? `<input type="text" id="raw-input-${r.id}" style="width:50px" placeholder="val"/> <button onclick="writeRawRegister(${r.id}, '${r.type}', ${r.address})">W</button>` : "ReadOnly"}
 				</td>
 				<td>
 					<button onclick="readRawRegister(${r.id}, '${r.type}', ${r.address})">Read</button>
@@ -1252,7 +1390,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 				</td>
 			`;
 			tr.addEventListener("click", () => {
-				document.querySelectorAll("#raw-reg-list tr.selected").forEach(el => el.classList.remove("selected"));
+				document
+					.querySelectorAll("#raw-reg-list tr.selected")
+					.forEach((el) => el.classList.remove("selected"));
 				tr.classList.add("selected");
 			});
 			tbody.appendChild(tr);
@@ -1260,11 +1400,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	window.readRawRegister = async (regId, type, address) => {
-		if(!currentRawDevIp) return window.showStatus("Select device first");
+		if (!currentRawDevIp) return window.showStatus("Select device first");
 		const res = await window.api.readRawRegister({
-			deviceIp: currentRawDevIp, port: currentRawDevPort, address, type
+			deviceIp: currentRawDevIp,
+			port: currentRawDevPort,
+			address,
+			type,
 		});
-		if(res.success) {
+		if (res.success) {
 			document.getElementById(`raw-val-${regId}`).textContent = res.value;
 		} else {
 			window.showStatus("Read Error: " + res.error, true);
@@ -1272,14 +1415,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	window.writeRawRegister = async (regId, type, address) => {
-		if(!currentRawDevIp) return window.showStatus("Select device first");
+		if (!currentRawDevIp) return window.showStatus("Select device first");
 		const valStr = document.getElementById(`raw-input-${regId}`).value;
-		if(!valStr) return window.showStatus("Enter value to write");
-		
+		if (!valStr) return window.showStatus("Enter value to write");
+
 		const res = await window.api.writeRegister({
-			deviceIp: currentRawDevIp, port: currentRawDevPort, address, value: parseFloat(valStr), type
+			deviceIp: currentRawDevIp,
+			port: currentRawDevPort,
+			address,
+			value: parseFloat(valStr),
+			type,
 		});
-		if(res.success) window.showStatus("Write successful");
+		if (res.success) window.showStatus("Write successful");
 		else window.showStatus("Write Error: " + res.error, true);
 	};
 
@@ -1291,38 +1438,49 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	window.deleteRawRegister = async (id) => {
-		if(confirm("Delete register?")) {
+		if (confirm("Delete register?")) {
 			const devId = parseInt(document.getElementById("raw-dev-id").value, 10);
 			await window.api.deleteDeviceRegister(id);
-			if(devId) loadRawRegisters(devId);
+			if (devId) loadRawRegisters(devId);
 		}
 	};
 
-	document.getElementById("btn-save-raw-reg").addEventListener("click", async () => {
-		const devId = parseInt(document.getElementById("raw-dev-id").value, 10);
-		if(!devId) return window.showStatus("Select a device from the left panel first.");
+	document
+		.getElementById("btn-save-raw-reg")
+		.addEventListener("click", async () => {
+			const devId = parseInt(document.getElementById("raw-dev-id").value, 10);
+			if (!devId)
+				return window.showStatus("Select a device from the left panel first.");
 
-		const id = document.getElementById("raw-reg-id").value;
-		const address = parseInt(document.getElementById("raw-reg-addr").value, 10);
+			const id = document.getElementById("raw-reg-id").value;
+			const address = parseInt(
+				document.getElementById("raw-reg-addr").value,
+				10,
+			);
 
-		if (isNaN(address) || address < 0 || address > 49999) return window.showStatus("Protocol Address must be between 0 and 49999.");
+			if (isNaN(address) || address < 0 || address > 49999)
+				return window.showStatus(
+					"Protocol Address must be between 0 and 49999.",
+				);
 
-		const reg = {
-			device_id: devId,
-			type: document.getElementById("raw-reg-type").value,
-			address,
-			description: document.getElementById("raw-reg-desc").value
-		};
+			const reg = {
+				device_id: devId,
+				type: document.getElementById("raw-reg-type").value,
+				address,
+				description: document.getElementById("raw-reg-desc").value,
+			};
 
-		let res = id ? await window.api.updateDeviceRegister({ ...reg, id }) : await window.api.addDeviceRegister(reg);
-		
-		if(res.success) {
-			document.getElementById("btn-clear-raw-reg").click();
-			loadRawRegisters(devId);
-		} else {
-			window.showStatus("Error saving: " + res.error, true);
-		}
-	});
+			let res = id
+				? await window.api.updateDeviceRegister({ ...reg, id })
+				: await window.api.addDeviceRegister(reg);
+
+			if (res.success) {
+				document.getElementById("btn-clear-raw-reg").click();
+				loadRawRegisters(devId);
+			} else {
+				window.showStatus("Error saving: " + res.error, true);
+			}
+		});
 
 	document.getElementById("btn-clear-raw-reg").addEventListener("click", () => {
 		document.getElementById("raw-reg-id").value = "";
@@ -1333,10 +1491,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 	// --- Device Registry Logic ---
 	const loadDevices = async () => {
 		const devices = await window.api.getDevices();
-		
+
 		const tbody = document.getElementById("device-list");
 		tbody.innerHTML = "";
-		
+
 		const ulRaw = document.getElementById("raw-dev-list");
 		ulRaw.innerHTML = "";
 
@@ -1357,7 +1515,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 				</td>
 			`;
 			tr.addEventListener("click", () => {
-				document.querySelectorAll("#device-list tr.selected").forEach(el => el.classList.remove("selected"));
+				document
+					.querySelectorAll("#device-list tr.selected")
+					.forEach((el) => el.classList.remove("selected"));
 				tr.classList.add("selected");
 			});
 			tbody.appendChild(tr);
@@ -1384,8 +1544,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 		document.getElementById("dev-name").value = name;
 		document.getElementById("dev-ip").value = ip;
 		document.getElementById("dev-port").value = port;
-		document.getElementById("dev-key1").value = key1 != null ? "0x" + key1.toString(16).toUpperCase() : "";
-		document.getElementById("dev-key2").value = key2 != null ? "0x" + key2.toString(16).toUpperCase() : "";
+		document.getElementById("dev-key1").value =
+			key1 != null ? "0x" + key1.toString(16).toUpperCase() : "";
+		document.getElementById("dev-key2").value =
+			key2 != null ? "0x" + key2.toString(16).toUpperCase() : "";
 		document.getElementById("device-registry").style.display = "block";
 	};
 
@@ -1397,29 +1559,45 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 	};
 
-	document.getElementById("btn-save-device").addEventListener("click", async () => {
-		const id = document.getElementById("dev-id").value;
-		const name = document.getElementById("dev-name").value;
-		const ip = document.getElementById("dev-ip").value;
-		const port = parseInt(document.getElementById("dev-port").value, 10);
-		const key1Val = document.getElementById("dev-key1").value;
-		const key2Val = document.getElementById("dev-key2").value;
-		const key1 = key1Val ? parseInt(key1Val, 16) : NaN;
-		const key2 = key2Val ? parseInt(key2Val, 16) : NaN;
+	document
+		.getElementById("btn-save-device")
+		.addEventListener("click", async () => {
+			const id = document.getElementById("dev-id").value;
+			const name = document.getElementById("dev-name").value;
+			const ip = document.getElementById("dev-ip").value;
+			const port = parseInt(document.getElementById("dev-port").value, 10);
+			const key1Val = document.getElementById("dev-key1").value;
+			const key2Val = document.getElementById("dev-key2").value;
+			const key1 = key1Val ? parseInt(key1Val, 16) : NaN;
+			const key2 = key2Val ? parseInt(key2Val, 16) : NaN;
 
-		if (!isNaN(key1) && (key1 < 0 || key1 > 65535)) return window.showStatus("Key 1 Value must be a valid 16-bit hex value.");
-		if (!isNaN(key2) && (key2 < 0 || key2 > 65535)) return window.showStatus("Key 2 Value must be a valid 16-bit hex value.");
+			if (!isNaN(key1) && (key1 < 0 || key1 > 65535))
+				return window.showStatus(
+					"Key 1 Value must be a valid 16-bit hex value.",
+				);
+			if (!isNaN(key2) && (key2 < 0 || key2 > 65535))
+				return window.showStatus(
+					"Key 2 Value must be a valid 16-bit hex value.",
+				);
 
-		const device = { display_name: name, ip, port, key1: isNaN(key1) ? null : key1, key2: isNaN(key2) ? null : key2 };
+			const device = {
+				display_name: name,
+				ip,
+				port,
+				key1: isNaN(key1) ? null : key1,
+				key2: isNaN(key2) ? null : key2,
+			};
 
-		let res = id ? await window.api.updateDevice({ ...device, id }) : await window.api.addDevice(device);
-		if (res.success) {
-			document.getElementById("btn-clear-form").click();
-			loadDevices();
-		} else {
-			window.showStatus("Error saving device: " + res.error, true);
-		}
-	});
+			let res = id
+				? await window.api.updateDevice({ ...device, id })
+				: await window.api.addDevice(device);
+			if (res.success) {
+				document.getElementById("btn-clear-form").click();
+				loadDevices();
+			} else {
+				window.showStatus("Error saving device: " + res.error, true);
+			}
+		});
 
 	document.getElementById("btn-clear-form").addEventListener("click", () => {
 		document.getElementById("dev-id").value = "";
@@ -1432,45 +1610,55 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	loadDevices();
 
-	document.getElementById("cal-sig-device").addEventListener("change", async (e) => {
-		const devId = parseInt(e.target.value, 10);
-		const readSelect = document.getElementById("cal-sig-read");
-		const scaleSelect = document.getElementById("cal-sig-scale");
-		const offsetSelect = document.getElementById("cal-sig-offset");
-		const dzSelect = document.getElementById("cal-sig-deadzone");
-		
-		readSelect.innerHTML = '<option value="">Read Reg...</option>';
-		scaleSelect.innerHTML = '<option value="">Scale Reg...</option>';
-		offsetSelect.innerHTML = '<option value="">Offset Reg...</option>';
-		dzSelect.innerHTML = '<option value="">Deadzone Reg...</option>';
-		
-		if (!devId) return;
+	document
+		.getElementById("cal-sig-device")
+		.addEventListener("change", async (e) => {
+			const devId = parseInt(e.target.value, 10);
+			const readSelect = document.getElementById("cal-sig-read");
+			const scaleSelect = document.getElementById("cal-sig-scale");
+			const offsetSelect = document.getElementById("cal-sig-offset");
+			const dzSelect = document.getElementById("cal-sig-deadzone");
 
-		const regs = await window.api.getDeviceRegisters(devId);
-		regs.forEach(r => {
-			const optLabel = `${r.description} (${r.type} ${r.address})`;
-			
-			const opt1 = document.createElement("option"); opt1.value = r.address; opt1.textContent = optLabel;
-			const opt2 = document.createElement("option"); opt2.value = r.address; opt2.textContent = optLabel;
-			const opt3 = document.createElement("option"); opt3.value = r.address; opt3.textContent = optLabel;
-			const opt4 = document.createElement("option"); opt4.value = r.address; opt4.textContent = optLabel;
+			readSelect.innerHTML = '<option value="">Read Reg...</option>';
+			scaleSelect.innerHTML = '<option value="">Scale Reg...</option>';
+			offsetSelect.innerHTML = '<option value="">Offset Reg...</option>';
+			dzSelect.innerHTML = '<option value="">Deadzone Reg...</option>';
 
-			readSelect.appendChild(opt1);
-			scaleSelect.appendChild(opt2);
-			offsetSelect.appendChild(opt3);
-			dzSelect.appendChild(opt4);
+			if (!devId) return;
+
+			const regs = await window.api.getDeviceRegisters(devId);
+			regs.forEach((r) => {
+				const optLabel = `${r.description} (${r.type} ${r.address})`;
+
+				const opt1 = document.createElement("option");
+				opt1.value = r.address;
+				opt1.textContent = optLabel;
+				const opt2 = document.createElement("option");
+				opt2.value = r.address;
+				opt2.textContent = optLabel;
+				const opt3 = document.createElement("option");
+				opt3.value = r.address;
+				opt3.textContent = optLabel;
+				const opt4 = document.createElement("option");
+				opt4.value = r.address;
+				opt4.textContent = optLabel;
+
+				readSelect.appendChild(opt1);
+				scaleSelect.appendChild(opt2);
+				offsetSelect.appendChild(opt3);
+				dzSelect.appendChild(opt4);
+			});
 		});
-	});
 
 	// --- Calibration Logic ---
 
 	let currentActiveSignal = null;
-	
+
 	const loadMappedSignalsForCal = async () => {
 		const signals = await window.api.getMappedSignals();
 		const tbodyMap = document.getElementById("signal-list");
 		const tbodyCal = document.getElementById("cal-target-list");
-		
+
 		tbodyMap.innerHTML = "";
 		tbodyCal.innerHTML = "";
 
@@ -1489,13 +1677,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 				</td>
 			`;
 			trMap.addEventListener("click", () => {
-				document.querySelectorAll("#signal-list tr.selected").forEach(el => el.classList.remove("selected"));
+				document
+					.querySelectorAll("#signal-list tr.selected")
+					.forEach((el) => el.classList.remove("selected"));
 				trMap.classList.add("selected");
 			});
 			tbodyMap.appendChild(trMap);
 
 			// Populate Calibration Target Selection Table (analog-in only)
-			if (sig.type !== 'analog-in') return;
+			if (sig.type !== "analog-in") return;
 			const trCal = document.createElement("tr");
 			trCal.innerHTML = `
 				<td>${sig.label}</td>
@@ -1505,26 +1695,38 @@ document.addEventListener("DOMContentLoaded", async () => {
 				</td>
 			`;
 			trCal.addEventListener("click", () => {
-				document.querySelectorAll("#cal-target-list tr.selected").forEach(el => el.classList.remove("selected"));
+				document
+					.querySelectorAll("#cal-target-list tr.selected")
+					.forEach((el) => el.classList.remove("selected"));
 				trCal.classList.add("selected");
 			});
 			tbodyCal.appendChild(trCal);
 		});
 	};
 
-	window.editSignal = async (id, label, type, deviceId, readReg, enc, scaleReg, offsetReg, dzReg) => {
+	window.editSignal = async (
+		id,
+		label,
+		type,
+		deviceId,
+		readReg,
+		enc,
+		scaleReg,
+		offsetReg,
+		dzReg,
+	) => {
 		document.getElementById("cal-sig-id").value = id;
 		document.getElementById("cal-sig-label").value = label;
 		document.getElementById("cal-sig-type").value = type;
-		
+
 		const deviceSelect = document.getElementById("cal-sig-device");
 		deviceSelect.value = deviceId;
-		
+
 		// Manually trigger the change event to populate the register dropdowns
 		deviceSelect.dispatchEvent(new Event("change"));
 
 		// Wait a tiny bit for the dropdowns to populate from SQLite
-		await new Promise(r => setTimeout(r, 100));
+		await new Promise((r) => setTimeout(r, 100));
 
 		document.getElementById("cal-sig-read").value = readReg || "";
 		document.getElementById("cal-sig-enc").value = enc || "ABCD";
@@ -1535,9 +1737,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	window.deleteSignal = async (id) => {
-		if(confirm("Delete signal?")) {
+		if (confirm("Delete signal?")) {
 			const res = await window.api.deleteMappedSignal(id);
-			if(res.success) {
+			if (res.success) {
 				loadMappedSignalsForCal();
 				renderManualDashboard();
 			}
@@ -1546,8 +1748,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	window.selectForCal = async (id, label, encoding) => {
 		currentActiveSignal = { id, label, encoding };
-		document.getElementById("active-cal-target").textContent = `${label} (${encoding})`;
-		
+		document.getElementById("active-cal-target").textContent =
+			`${label} (${encoding})`;
+
 		document.getElementById("cal-active-m").textContent = "reading...";
 		document.getElementById("cal-active-c").textContent = "reading...";
 		document.getElementById("cal-active-dz").textContent = "reading...";
@@ -1556,9 +1759,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		const res = await window.api.calibrationReadCurrent({ id });
 		if (res && res.success) {
-			document.getElementById("cal-active-m").textContent = res.scale.toFixed(4);
-			document.getElementById("cal-active-c").textContent = res.offset.toFixed(4);
-			document.getElementById("cal-active-dz").textContent = res.deadzone.toFixed(4);
+			document.getElementById("cal-active-m").textContent =
+				res.scale.toFixed(4);
+			document.getElementById("cal-active-c").textContent =
+				res.offset.toFixed(4);
+			document.getElementById("cal-active-dz").textContent =
+				res.deadzone.toFixed(4);
 		} else {
 			document.getElementById("cal-active-m").textContent = "--";
 			document.getElementById("cal-active-c").textContent = "--";
@@ -1566,76 +1772,118 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 	};
 
-	document.getElementById("btn-save-signal").addEventListener("click", async () => {
-		const id = document.getElementById("cal-sig-id").value;
-		const type = document.getElementById("cal-sig-type").value;
-		const isAnalog = type.startsWith("analog");
-		
-		const read_register = parseInt(document.getElementById("cal-sig-read").value, 10);
-		if (isNaN(read_register) || read_register < 0 || read_register > 49999) return window.showStatus("Read Register must be between 0 and 49999.");
+	document
+		.getElementById("btn-save-signal")
+		.addEventListener("click", async () => {
+			const id = document.getElementById("cal-sig-id").value;
+			const type = document.getElementById("cal-sig-type").value;
+			const isAnalog = type.startsWith("analog");
 
-		let cal_scale_reg = null;
-		let cal_offset_reg = null;
-		let cal_deadzone_reg = null;
-		let encoding = null;
+			const read_register = parseInt(
+				document.getElementById("cal-sig-read").value,
+				10,
+			);
+			if (isNaN(read_register) || read_register < 0 || read_register > 49999)
+				return window.showStatus("Read Register must be between 0 and 49999.");
 
-		if (isAnalog) {
-			cal_scale_reg = parseInt(document.getElementById("cal-sig-scale").value, 10);
-			cal_offset_reg = parseInt(document.getElementById("cal-sig-offset").value, 10);
-			cal_deadzone_reg = parseInt(document.getElementById("cal-sig-deadzone").value, 10);
-			encoding = document.getElementById("cal-sig-enc").value;
+			let cal_scale_reg = null;
+			let cal_offset_reg = null;
+			let cal_deadzone_reg = null;
+			let encoding = null;
 
-			if (isNaN(cal_scale_reg) || cal_scale_reg < 0 || cal_scale_reg > 49999) return window.showStatus("Scale Register must be between 0 and 49999.");
-			if (isNaN(cal_offset_reg) || cal_offset_reg < 0 || cal_offset_reg > 49999) return window.showStatus("Offset Register must be between 0 and 49999.");
-			if (isNaN(cal_deadzone_reg) || cal_deadzone_reg < 0 || cal_deadzone_reg > 49999) return window.showStatus("Deadzone Register must be between 0 and 49999.");
-		}
+			if (isAnalog) {
+				cal_scale_reg = parseInt(
+					document.getElementById("cal-sig-scale").value,
+					10,
+				);
+				cal_offset_reg = parseInt(
+					document.getElementById("cal-sig-offset").value,
+					10,
+				);
+				cal_deadzone_reg = parseInt(
+					document.getElementById("cal-sig-deadzone").value,
+					10,
+				);
+				encoding = document.getElementById("cal-sig-enc").value;
 
-		const signal = {
-			label: document.getElementById("cal-sig-label").value,
-			type: type,
-			device_id: parseInt(document.getElementById("cal-sig-device").value, 10),
-			read_reg_id: read_register,
-			encoding: encoding,
-			cal_scale_reg_id: cal_scale_reg,
-			cal_offset_reg_id: cal_offset_reg,
-			cal_deadzone_reg_id: cal_deadzone_reg
-		};
+				if (isNaN(cal_scale_reg) || cal_scale_reg < 0 || cal_scale_reg > 49999)
+					return window.showStatus(
+						"Scale Register must be between 0 and 49999.",
+					);
+				if (
+					isNaN(cal_offset_reg) ||
+					cal_offset_reg < 0 ||
+					cal_offset_reg > 49999
+				)
+					return window.showStatus(
+						"Offset Register must be between 0 and 49999.",
+					);
+				if (
+					isNaN(cal_deadzone_reg) ||
+					cal_deadzone_reg < 0 ||
+					cal_deadzone_reg > 49999
+				)
+					return window.showStatus(
+						"Deadzone Register must be between 0 and 49999.",
+					);
+			}
 
-		if (isNaN(signal.device_id)) return window.showStatus("Please select a valid device.");
+			const signal = {
+				label: document.getElementById("cal-sig-label").value,
+				type: type,
+				device_id: parseInt(
+					document.getElementById("cal-sig-device").value,
+					10,
+				),
+				read_reg_id: read_register,
+				encoding: encoding,
+				cal_scale_reg_id: cal_scale_reg,
+				cal_offset_reg_id: cal_offset_reg,
+				cal_deadzone_reg_id: cal_deadzone_reg,
+			};
 
-		let res = id ? await window.api.updateMappedSignal({...signal, id}) : await window.api.addMappedSignal(signal);
-		if(res.success) {
-			document.getElementById("btn-clear-signal").click();
-			loadMappedSignalsForCal();
-			renderManualDashboard();
-		} else {
-			window.showStatus("Error: " + res.error, true);
-		}
-	});
+			if (isNaN(signal.device_id))
+				return window.showStatus("Please select a valid device.");
+
+			let res = id
+				? await window.api.updateMappedSignal({ ...signal, id })
+				: await window.api.addMappedSignal(signal);
+			if (res.success) {
+				document.getElementById("btn-clear-signal").click();
+				loadMappedSignalsForCal();
+				renderManualDashboard();
+			} else {
+				window.showStatus("Error: " + res.error, true);
+			}
+		});
 
 	document.getElementById("btn-clear-signal").addEventListener("click", () => {
 		document.getElementById("cal-sig-id").value = "";
 		document.getElementById("cal-sig-label").value = "";
 		document.getElementById("cal-sig-device").value = "";
-		document.getElementById("cal-sig-read").innerHTML = '<option value="">Read Reg...</option>';
-		document.getElementById("cal-sig-scale").innerHTML = '<option value="">Scale Reg...</option>';
-		document.getElementById("cal-sig-offset").innerHTML = '<option value="">Offset Reg...</option>';
-		document.getElementById("cal-sig-deadzone").innerHTML = '<option value="">Deadzone Reg...</option>';
+		document.getElementById("cal-sig-read").innerHTML =
+			'<option value="">Read Reg...</option>';
+		document.getElementById("cal-sig-scale").innerHTML =
+			'<option value="">Scale Reg...</option>';
+		document.getElementById("cal-sig-offset").innerHTML =
+			'<option value="">Offset Reg...</option>';
+		document.getElementById("cal-sig-deadzone").innerHTML =
+			'<option value="">Deadzone Reg...</option>';
 		updateCalSigFormState();
 	});
 
 	const updateCalSigFormState = () => {
 		const type = document.getElementById("cal-sig-type").value;
 		const isAnalog = type.startsWith("analog");
-		
+
 		const controls = [
 			document.getElementById("cal-sig-enc"),
 			document.getElementById("cal-sig-scale"),
 			document.getElementById("cal-sig-offset"),
-			document.getElementById("cal-sig-deadzone")
+			document.getElementById("cal-sig-deadzone"),
 		];
 
-		controls.forEach(ctrl => {
+		controls.forEach((ctrl) => {
 			if (ctrl) {
 				ctrl.disabled = !isAnalog;
 				if (!isAnalog) {
@@ -1645,7 +1893,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 		});
 	};
 
-	document.getElementById("cal-sig-type").addEventListener("change", updateCalSigFormState);
+	document
+		.getElementById("cal-sig-type")
+		.addEventListener("change", updateCalSigFormState);
 	updateCalSigFormState(); // Initialize state
 
 	// --- Calibration Process Data Points ---
@@ -1664,8 +1914,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 		pointsCount++;
 	};
 
-	document.getElementById("btn-add-point").addEventListener("click", () => addPointRow());
-	addPointRow(); addPointRow(); // Init 2 points
+	document
+		.getElementById("btn-add-point")
+		.addEventListener("click", () => addPointRow());
+	addPointRow();
+	addPointRow(); // Init 2 points
 
 	/**
 	 * Shared helper that validates all visible calibration point inputs and
@@ -1680,7 +1933,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		let hasError = false;
 
 		// Reset previous error styling
-		[...xInputs, ...yInputs].forEach(el => {
+		[...xInputs, ...yInputs].forEach((el) => {
 			el.style.outline = "";
 			el.style.borderColor = "";
 		});
@@ -1706,82 +1959,99 @@ document.addEventListener("DOMContentLoaded", async () => {
 		});
 
 		if (hasError || xs.length < 2) {
-			window.showStatus("Please fill in at least 2 valid numeric data points (highlighted in red).");
+			window.showStatus(
+				"Please fill in at least 2 valid numeric data points (highlighted in red).",
+			);
 			return null;
 		}
 
 		return { xs, ys };
 	};
 
-	document.getElementById("btn-cal-calculate").addEventListener("click", async () => {
-		/* Use shared validator so invalid inputs are highlighted before calculating. */
-		const points = validateCalibrationPoints();
-		if (!points) return;
-		const { xs, ys } = points;
+	document
+		.getElementById("btn-cal-calculate")
+		.addEventListener("click", async () => {
+			/* Use shared validator so invalid inputs are highlighted before calculating. */
+			const points = validateCalibrationPoints();
+			if (!points) return;
+			const { xs, ys } = points;
 
-		// Linear Regression y = mx + c using simple-statistics
-		const { m, c } = await window.api.linearRegression(
-			xs.map((x, i) => [x, ys[i]])
-		);
+			// Linear Regression y = mx + c using simple-statistics
+			const { m, c } = await window.api.linearRegression(
+				xs.map((x, i) => [x, ys[i]]),
+			);
 
-		document.getElementById("cal-calc-m").value = m.toFixed(5);
-		document.getElementById("cal-calc-c").value = c.toFixed(5);
-	});
-
-	document.getElementById("btn-cal-zero").addEventListener("click", async () => {
-		if(!currentActiveSignal) return window.showStatus("Select a signal first.");
-		const res = await window.api.performCalibration({
-			id: currentActiveSignal.id,
-			scale: 1.0, offset: 0.0, deadzone: 0.0
-		});
-		if(res.success) window.showStatus("Device Zeroed!");
-	});
-
-	document.getElementById("btn-cal-program").addEventListener("click", async () => {
-		if(!currentActiveSignal) return window.showStatus("Select a signal first.");
-		
-		const m = parseFloat(document.getElementById("cal-calc-m").value);
-		const c = parseFloat(document.getElementById("cal-calc-c").value);
-		const dz = parseFloat(document.getElementById("cal-input-dz").value);
-
-		if(isNaN(m) || isNaN(c) || isNaN(dz)) return window.showStatus("Invalid m, c, or deadzone values.");
-
-		/*
-		 * Validate data points before sending to main process.
-		 * Without this check, empty inputs produce NaN arrays that get written
-		 * as corrupted coefficients to the hardware EEPROM.
-		 */
-		const points = validateCalibrationPoints();
-		if (!points) return;
-		const { xs, ys } = points;
-		const dataPoints = xs.map((x, i) => ({ expected: x, actual: ys[i] }));
-
-		// 1. Program
-		const res = await window.api.performCalibration({
-			id: currentActiveSignal.id,
-			scale: m, offset: c, deadzone: dz
+			document.getElementById("cal-calc-m").value = m.toFixed(5);
+			document.getElementById("cal-calc-c").value = c.toFixed(5);
 		});
 
-		if(res.success) {
-			window.showStatus("Successfully programmed and handshaked!");
-			// 2. Audit Log
-			await window.api.saveCalibrationHistory({
-				signal_label: currentActiveSignal.label,
-				m_value: m, c_value: c, deadzone: dz,
-				data_points: dataPoints
+	document
+		.getElementById("btn-cal-zero")
+		.addEventListener("click", async () => {
+			if (!currentActiveSignal)
+				return window.showStatus("Select a signal first.");
+			const res = await window.api.performCalibration({
+				id: currentActiveSignal.id,
+				scale: 1.0,
+				offset: 0.0,
+				deadzone: 0.0,
 			});
-			loadCalibrationHistoryForSignal(currentActiveSignal.label);
-		} else {
-			window.showStatus("Error programming: " + res.error, true);
-		}
-	});
+			if (res.success) window.showStatus("Device Zeroed!");
+		});
+
+	document
+		.getElementById("btn-cal-program")
+		.addEventListener("click", async () => {
+			if (!currentActiveSignal)
+				return window.showStatus("Select a signal first.");
+
+			const m = parseFloat(document.getElementById("cal-calc-m").value);
+			const c = parseFloat(document.getElementById("cal-calc-c").value);
+			const dz = parseFloat(document.getElementById("cal-input-dz").value);
+
+			if (isNaN(m) || isNaN(c) || isNaN(dz))
+				return window.showStatus("Invalid m, c, or deadzone values.");
+
+			/*
+			 * Validate data points before sending to main process.
+			 * Without this check, empty inputs produce NaN arrays that get written
+			 * as corrupted coefficients to the hardware EEPROM.
+			 */
+			const points = validateCalibrationPoints();
+			if (!points) return;
+			const { xs, ys } = points;
+			const dataPoints = xs.map((x, i) => ({ expected: x, actual: ys[i] }));
+
+			// 1. Program
+			const res = await window.api.performCalibration({
+				id: currentActiveSignal.id,
+				scale: m,
+				offset: c,
+				deadzone: dz,
+			});
+
+			if (res.success) {
+				window.showStatus("Successfully programmed and handshaked!");
+				// 2. Audit Log
+				await window.api.saveCalibrationHistory({
+					signal_label: currentActiveSignal.label,
+					m_value: m,
+					c_value: c,
+					deadzone: dz,
+					data_points: dataPoints,
+				});
+				loadCalibrationHistoryForSignal(currentActiveSignal.label);
+			} else {
+				window.showStatus("Error programming: " + res.error, true);
+			}
+		});
 
 	// --- Calibration History ---
 	const loadCalibrationHistoryForSignal = async (label) => {
 		const history = await window.api.getCalibrationHistory(label);
 		const ul = document.getElementById("cal-history-list");
 		ul.innerHTML = "";
-		history.forEach(h => {
+		history.forEach((h) => {
 			const li = document.createElement("li");
 			li.style.marginBottom = "8px";
 			li.style.cursor = "pointer";
@@ -1793,8 +2063,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 				document.getElementById("cal-input-dz").value = h.deadzone;
 				// Load points
 				ptsContainer.innerHTML = "";
-				if(h.data_points && Array.isArray(h.data_points)) {
-					h.data_points.forEach(pt => addPointRow(pt.expected, pt.actual));
+				if (h.data_points && Array.isArray(h.data_points)) {
+					h.data_points.forEach((pt) => addPointRow(pt.expected, pt.actual));
 				}
 			};
 			ul.appendChild(li);
@@ -1804,7 +2074,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 	// Init Dashboard
 	let initialLabelVersion = "v3";
 	try {
-		initialLabelVersion = localStorage.getItem("manual_dashboard_label_version") || "v3";
+		initialLabelVersion =
+			localStorage.getItem("manual_dashboard_label_version") || "v3";
 	} catch (e) {
 		initialLabelVersion = "v3";
 	}

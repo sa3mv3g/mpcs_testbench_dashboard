@@ -94,7 +94,7 @@ class SequenceRegistry {
 
 		// Iterate through steps and remove 'action' functions
 		if (serializableSeq.steps && Array.isArray(serializableSeq.steps)) {
-			serializableSeq.steps.forEach(step => {
+			serializableSeq.steps.forEach((step) => {
 				if (typeof step.action === "function") {
 					delete step.action;
 				}
