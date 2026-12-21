@@ -1,6 +1,9 @@
 const { defineConfig } = require("@playwright/test");
 const path = require("path");
 
+// Ensure VS Code / Electron host terminals don't force Electron test subjects into Node-only mode
+delete process.env.ELECTRON_RUN_AS_NODE;
+
 module.exports = defineConfig({
 	testDir: "./tests",
 	testMatch: "**/*.spec.js",

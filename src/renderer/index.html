@@ -656,6 +656,10 @@
         <button type="button" class="btn-label-toggle" id="btn-label-v2" title="Switch to MPCS V2 Signal Labels">V2</button>
         <button type="button" class="btn-label-toggle active" id="btn-label-v3" title="Switch to MPCS V3 Signal Labels">V3</button>
       </div>
+
+      <div style="height: 24px; width: 1px; background-color: #ccc; margin: 0 4px;"></div>
+
+      <button type="button" class="action-btn active" id="btn-manual-interlock" style="background-color: #0f766e; color: #fff; font-weight: bold; border: 1px solid #115e59; border-radius: 4px; padding: 6px 12px;" title="When enabled, toggling any primary/redundant switch automatically mirrors its redundant twin for the active V2/V3 spec">🔗 Redundant Interlock: ON</button>
     </div>
     <div id="manual-dashboard-v2-content">
 
@@ -1594,6 +1598,12 @@
         <label for="seq-select" style="font-weight: bold; font-size: 13px; color: #334155;">Test Recipe:</label>
         <select id="seq-select" style="flex: 1; padding: 8px 12px; font-size: 13px; border: 1px solid #94a3b8; border-radius: 6px; background-color: #f8fafc; font-weight: 500; cursor: pointer;">
           <option value="">Loading test sequences...</option>
+        </select>
+        <label for="seq-hw-version" style="font-weight: bold; font-size: 13px; color: #334155;">MPCS Spec:</label>
+        <select id="seq-hw-version" style="padding: 8px 10px; font-size: 13px; border: 1px solid #94a3b8; border-radius: 6px; background-color: #f8fafc; font-weight: 600; cursor: pointer;" title="Select target MPCS hardware specification (synced with Dashboard V2/V3 toggle)">
+          <option value="">-- Select V2 / V3 --</option>
+          <option value="v2">MPCS V2 </option>
+          <option value="v3">MPCS V3</option>
         </select>
       </div>
 

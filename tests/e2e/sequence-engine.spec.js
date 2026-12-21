@@ -50,6 +50,13 @@ test.describe("Sequence Engine E2E Tests", () => {
 		});
 		window = await electronApp.firstWindow();
 		await window.waitForLoadState("domcontentloaded"); // Ensure DOM is loaded
+		// Ensure clean default localStorage state across Electron test runs
+		await window.evaluate(() => {
+			localStorage.removeItem("manual_dashboard_interlock_enabled");
+			localStorage.removeItem("manual_dashboard_label_version");
+		});
+		await window.reload();
+		await window.waitForLoadState("domcontentloaded");
 		window.on("dialog", (d) => d.accept()); // Auto-accept any dialogs
 		window.on("console", (msg) => console.log(msg.text())); // Capture console logs from the browser context
 
@@ -89,7 +96,17 @@ test.describe("Sequence Engine E2E Tests", () => {
 			}
 		});
 
-		// 3. Register the 8 virtual boards in the Electron app
+		// 3. Clean up any leftover devices > NUM_BOARDS from prior test runs, reset setpoints, and register the 8 virtual boards
+		await window.evaluate(async (maxBoards) => {
+			const existing = await window.api.getDevices();
+			for (const d of existing) {
+				if (d.id > maxBoards) {
+					await window.api.deleteDevice(d.id);
+				}
+			}
+			await window.api.resetAllDesiredStates();
+		}, NUM_BOARDS);
+
 		const boardPorts = simulatorCluster.getAllBoardPorts();
 		for (let i = 0; i < NUM_BOARDS; i++) {
 			const boardId = i + 1;
@@ -219,19 +236,31 @@ test.describe("Sequence Engine E2E Tests", () => {
 		expect(lastWrite.fc).toBe(6); // Function code for writeRegister
 	});
 
-	test("should execute Cab Activation sequence and verify Modbus interactions", async () => {
+	test("should execute Cab Activation sequence and verify Modbus interactions (MPCS V2)", async () => {
 		// Navigate to Sequence Execution tab
 		await window.locator("#tab-sequence").click();
 
-		// Select TC-01 sequence
+		// Select TC-01 sequence and explicit MPCS V2 hardware spec
 		await window.locator("#seq-select").selectOption("TC-01");
+		await window.locator("#seq-hw-version").selectOption("v2");
+		await expect(window.locator("#btn-label-v2")).toHaveClass(/active/);
+
+		// Enforce V2 Card 7 redundancy in the 8-board simulator
+		simulatorCluster.expectedRedundantVersion = "v2";
+
+		// Verify strict version enforcement on backend IPC (missing hardwareVersion must fail)
+		const missingVerRes = await window.evaluate(() =>
+			window.api.startSequence("TC-01", { debugFreezeOnFailure: false }),
+		);
+		expect(missingVerRes.success).toBe(false);
+		expect(missingVerRes.error).toContain("Hardware version");
 
 		// Click Run Sequence button
 		await window.locator("#btn-start-seq").click();
 
 		// Wait for sequence log to appear and verdict badge to reach PASS
 		await window.waitForSelector(
-			'#seq-log-box div:has-text("=== STARTING SEQUENCE: TC-01 ===")',
+			'#seq-log-box div:has-text("=== STARTING SEQUENCE: TC-01 [MPCS V2] ===")',
 			{ timeout: 10000 },
 		);
 		await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
@@ -253,8 +282,7 @@ test.describe("Sequence Engine E2E Tests", () => {
 			">>> START STEP 4/4: 4. Verify MPCS Boots with Red LSDJ Lamp Lit",
 		);
 
-		// Verify specific Modbus writes in history for TC-01
-		// Step 2: Set Control Battery Voltage to 110 V DC (BATTERY_VOLTAGE alias -> Board 1, Holding Register 0)
+		// Verify specific Modbus writes in history for TC-01 (V2)
 		const batteryVoltageInfo = ANALOG_SIGNAL_ALIASES.BATTERY_VOLTAGE;
 		const batteryWrites = simulatorCluster.getWriteHistory(
 			batteryVoltageInfo.devId,
@@ -263,21 +291,31 @@ test.describe("Sequence Engine E2E Tests", () => {
 		expect(batteryWrites.some((w) => w.value === 110)).toBe(true);
 		expect(batteryWrites.some((w) => w.value === 0)).toBe(true);
 
-		// Step 3: Engage BL Master Key (I-48) (Board 4, Coil 0) and Cab 1 Switch (I-72) (Board 5, Coil 8)
+		// Step 3: Engage BL Master Key (I-48 -> Board 4, Coil 0) + V2 Redundant Twin (I-108 -> Board 7, Coil 12)
 		const i48Writes = simulatorCluster.getWriteHistory(4, 0);
 		expect(i48Writes.some((w) => Boolean(w.value) === true)).toBe(true);
+		const i108RdtWrites = simulatorCluster.getWriteHistory(7, 12);
+		expect(i108RdtWrites.some((w) => Boolean(w.value) === true)).toBe(true);
+
+		// Pre-boot QLM (I-54 -> Board 4, Coil 6) + V2 Redundant Twin (I-105 -> Board 7, Coil 9)
+		const i105QlmRdtWrites = simulatorCluster.getWriteHistory(7, 9);
+		expect(i105QlmRdtWrites.some((w) => Boolean(w.value) === true)).toBe(true);
+
+		// Step 3: Cab 1 Switch (I-72 -> Board 5, Coil 8)
 		const i72Writes = simulatorCluster.getWriteHistory(5, 8);
 		expect(i72Writes.some((w) => Boolean(w.value) === true)).toBe(true);
 
-		// Verify all relevant coils/registers are de-energized to 0/false after sequence completion and safe teardown
+		// Verify all relevant coils/registers (including Card 7 twins) are de-energized after safe teardown
 		expect(
 			simulatorCluster.getHoldingRegister(
 				batteryVoltageInfo.devId,
 				batteryVoltageInfo.addr,
 			),
 		).toBe(0);
-		expect(simulatorCluster.getCoil(4, 0)).toBe(false);
-		expect(simulatorCluster.getCoil(5, 8)).toBe(false);
+		expect(simulatorCluster.getCoil(4, 0)).toBe(false); // I-48
+		expect(simulatorCluster.getCoil(7, 12)).toBe(false); // I-108 (V2 BL RDT)
+		expect(simulatorCluster.getCoil(7, 9)).toBe(false); // I-105 (V2 QLM RDT)
+		expect(simulatorCluster.getCoil(5, 8)).toBe(false); // I-72
 		expect(simulatorCluster.getDiscreteInput(4, DI_POS_TO_ADDR[5])).toBe(false);
 	});
 
@@ -285,8 +323,10 @@ test.describe("Sequence Engine E2E Tests", () => {
 		// Navigate to Sequence Execution tab
 		await window.locator("#tab-sequence").click();
 
-		// Select TC-01 sequence
+		// Select TC-01 sequence and explicit V2 spec
 		await window.locator("#seq-select").selectOption("TC-01");
+		await window.locator("#seq-hw-version").selectOption("v2");
+		simulatorCluster.expectedRedundantVersion = "v2";
 
 		// Delay simulator feedback so TC-01 stays in Step 4 waiting for O-28
 		simulatorCluster.feedbackDelayMs = 5000;
@@ -320,10 +360,14 @@ test.describe("Sequence Engine E2E Tests", () => {
 		expect(simulatorCluster.getDiscreteInput(4, DI_POS_TO_ADDR[5])).toBe(false); // O-28
 	});
 
-	test("should verify sequence run history and certificate export", async () => {
-		// Re-run TC-01 to ensure fresh history entry
+	test("should verify sequence run history, MPCS V3 switching, and certificate export", async () => {
+		// Switch to MPCS V3 in Sequence tab and confirm Dashboard toggle syncs
 		await window.locator("#tab-sequence").click();
 		await window.locator("#seq-select").selectOption("TC-01");
+		await window.locator("#seq-hw-version").selectOption("v3");
+		await expect(window.locator("#btn-label-v3")).toHaveClass(/active/);
+
+		simulatorCluster.expectedRedundantVersion = "v3";
 		await window.locator("#btn-start-seq").click();
 
 		if (await window.locator("#modal-test-metadata").isVisible()) {
@@ -337,6 +381,20 @@ test.describe("Sequence Engine E2E Tests", () => {
 		await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
 			timeout: 15000,
 		});
+
+		// Verify V3 Card 7 twins were written: I-48 -> I-96 (Board 7 Coil 0), I-54 -> I-102 (Board 7 Coil 6)
+		expect(
+			simulatorCluster
+				.getWriteHistory(7, 0)
+				.some((w) => Boolean(w.value) === true),
+		).toBe(true);
+		expect(
+			simulatorCluster
+				.getWriteHistory(7, 6)
+				.some((w) => Boolean(w.value) === true),
+		).toBe(true);
+		expect(simulatorCluster.getCoil(7, 0)).toBe(false);
+		expect(simulatorCluster.getCoil(7, 6)).toBe(false);
 
 		// Verify run history appears
 		await window.locator("#btn-refresh-history").click();
@@ -368,4 +426,197 @@ test.describe("Sequence Engine E2E Tests", () => {
 		// Verify that the export button is re-enabled
 		await expect(window.locator("#btn-export-seq-excel")).not.toBeDisabled();
 	});
+
+	test("should mirror Manual Dashboard switches bidirectionally when Redundant Interlock is ON (default) and allow disabling", async () => {
+		await window.locator("#tab-manual-v2").click();
+
+		const interlockBtn = window.locator("#btn-manual-interlock");
+		await expect(interlockBtn).toHaveClass(/active/);
+		await expect(interlockBtn).toContainText("Redundant Interlock: ON");
+
+		// 1. V2 bidirectional mirroring: I-54 (do-4-6) <-> I-105 (do-7-9)
+		await window.locator("#btn-label-v2").click();
+		await expect(window.locator("#btn-label-v2")).toHaveClass(/active/);
+
+		// Ensure clean baseline
+		expect(simulatorCluster.getCoil(4, 6)).toBe(false);
+		expect(simulatorCluster.getCoil(7, 9)).toBe(false);
+
+		// Click primary I-54 (do-4-6) ON -> mirrors to I-105 (do-7-9)
+		await window.locator("#do-4-6").click();
+		expect(
+			await waitFor(
+				async () =>
+					simulatorCluster.getCoil(4, 6) === true &&
+					simulatorCluster.getCoil(7, 9) === true &&
+					(await window.evaluate(
+						() => document.getElementById("do-7-9").value === 1,
+					)),
+				5000,
+				50,
+			),
+		).toBe(true);
+
+		// Click redundant twin I-105 (do-7-9) OFF -> mirrors back to I-54 (do-4-6)
+		await window.locator("#do-7-9").click();
+		expect(
+			await waitFor(
+				async () =>
+					simulatorCluster.getCoil(4, 6) === false &&
+					simulatorCluster.getCoil(7, 9) === false &&
+					(await window.evaluate(
+						() => document.getElementById("do-4-6").value === 0,
+					)),
+				5000,
+				50,
+			),
+		).toBe(true);
+
+		// 2. V3 mirroring: I-54 (do-4-6) <-> I-102 (do-7-6)
+		await window.locator("#btn-label-v3").click();
+		await expect(window.locator("#btn-label-v3")).toHaveClass(/active/);
+
+		await window.locator("#do-4-6").scrollIntoViewIfNeeded();
+		await window.locator("#do-4-6").click();
+		const v3Mirrored = await waitFor(
+			async () =>
+				simulatorCluster.getCoil(4, 6) === true &&
+				simulatorCluster.getCoil(7, 6) === true &&
+				(await window.evaluate(
+					() => document.getElementById("do-7-6").value === 1,
+				)),
+			5000,
+			50,
+		);
+		const v3Debug = await window.evaluate(() => ({
+			do46: document.getElementById("do-4-6").value,
+			do76: document.getElementById("do-7-6").value,
+			btnV3: document.getElementById("btn-label-v3").className,
+			interlock: document.getElementById("btn-manual-interlock").className,
+		}));
+		expect(
+			v3Mirrored,
+			`V3 mirror failed: c4_6=${simulatorCluster.getCoil(4, 6)} c7_6=${simulatorCluster.getCoil(7, 6)} ui=${JSON.stringify(v3Debug)}`,
+		).toBe(true);
+		expect(simulatorCluster.getCoil(7, 9)).toBe(false);
+
+		// 3. Disable Redundant Interlock -> toggling I-54 OFF leaves I-102 ON
+		await interlockBtn.click();
+		await expect(interlockBtn).not.toHaveClass(/active/);
+		await expect(interlockBtn).toContainText("Redundant Interlock: OFF");
+
+		await window.locator("#do-4-6").click();
+		expect(
+			await waitFor(() => simulatorCluster.getCoil(4, 6) === false, 5000, 50),
+		).toBe(true);
+		expect(
+			simulatorCluster.getCoil(7, 6),
+			`Expected Board 7 Coil 6 to remain true, history: ${JSON.stringify(simulatorCluster.getWriteHistory(7, 6))}`,
+		).toBe(true);
+
+		// Restore interlock ON & clear I-102
+		await interlockBtn.click();
+		await expect(interlockBtn).toHaveClass(/active/);
+		await window.locator("#do-7-6").click();
+		expect(
+			await waitFor(
+				() =>
+					simulatorCluster.getCoil(7, 6) === false &&
+					simulatorCluster.getCoil(4, 6) === false,
+				5000,
+				50,
+			),
+		).toBe(true);
+	});
+
+	for (const tc of [
+		{
+			id: "TC-02",
+			label: "Pantograph Raising",
+			version: "v2",
+			expectedWrite: { boardId: 1, addr: 5, val: true }, // I-05 ZPT1_2
+			timeoutMs: 15000,
+		},
+		{
+			id: "TC-03",
+			label: "DJ Closing Positive",
+			version: "v2",
+			expectedWrite: { boardId: 1, addr: 1, val: true }, // I-01 BP1DJ
+			timeoutMs: 20000,
+		},
+		{
+			id: "TC-04",
+			label: "Staggered Blowers",
+			version: "v2",
+			expectedWrite: { boardId: 1, addr: 3, val: true }, // I-03 QVMT2
+			timeoutMs: 25000,
+		},
+		{
+			id: "TC-05",
+			label: "Reverser & Notch-1",
+			version: "v3",
+			expectedWrite: { boardId: 2, addr: 9, val: true }, // I-25 L1_FB in V3
+			timeoutMs: 20000,
+		},
+		{
+			id: "TC-07",
+			label: "DJ Watchdog Negative",
+			version: "v2",
+			expectedWrite: { boardId: 1, addr: 1, val: true }, // I-01 BP1DJ
+			timeoutMs: 20000,
+		},
+		{
+			id: "TC-08",
+			label: "Compressor Fault Negative",
+			version: "v2",
+			expectedWrite: { boardId: 3, addr: 3, val: true }, // I-35 DJ_FB in V2
+			timeoutMs: 20000,
+		},
+		{
+			id: "TC-09",
+			label: "Blower Q118 Trip Negative",
+			version: "v2",
+			expectedWrite: { boardId: 7, addr: 9, val: true }, // I-105 QLM RDT in V2
+			timeoutMs: 25000,
+		},
+	]) {
+		test(`should execute ${tc.id} (${tc.label}) end-to-end against 8-board simulator (${tc.version.toUpperCase()})`, async () => {
+			test.setTimeout(tc.timeoutMs + 15000);
+			await window.locator("#tab-sequence").click();
+			await window.locator("#seq-select").selectOption(tc.id);
+			await window.locator("#seq-hw-version").selectOption(tc.version);
+			simulatorCluster.expectedRedundantVersion = tc.version;
+
+			await window.locator("#btn-start-seq").click();
+
+			if (await window.locator("#modal-test-metadata").isVisible()) {
+				await window.locator("#input-mpcs-serial").fill("TEST-MPCS-001");
+				await window.locator("#input-loco-number").fill("TEST-LOCO-001");
+				await window.locator("#input-tested-by").fill("Test Engineer");
+				await window.locator("#input-tester-id").fill("TE-001");
+				await window.locator("#btn-modal-proceed").click();
+			}
+
+			await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
+				timeout: tc.timeoutMs,
+			});
+
+			// Verify exact Modbus TCP coil write occurred on target simulator board
+			const history = simulatorCluster.getWriteHistory(
+				tc.expectedWrite.boardId,
+				tc.expectedWrite.addr,
+			);
+			expect(
+				history.some((w) => Boolean(w.value) === tc.expectedWrite.val),
+			).toBe(true);
+
+			// Verify safe teardown returned the coil to false
+			expect(
+				simulatorCluster.getCoil(
+					tc.expectedWrite.boardId,
+					tc.expectedWrite.addr,
+				),
+			).toBe(false);
+		});
+	}
 });

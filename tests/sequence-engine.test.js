@@ -10,7 +10,12 @@
  */
 
 const path = require("path");
-const { resolveSignal } = require("../src/sequence-engine/signal-map");
+const {
+	resolveSignal,
+	getRedundantTwins,
+	getRedundantPartners,
+	REDUNDANT_INPUT_PAIRS,
+} = require("../src/sequence-engine/signal-map");
 const { SequenceRegistry } = require("../src/sequence-engine/registry");
 const {
 	TestbenchHarness,
@@ -104,6 +109,39 @@ describe("Action Sequence Engine Test Suite", () => {
 			expect(() => resolveSignal("INVALID_SIG")).toThrow();
 			expect(() => resolveSignal("I-999")).toThrow();
 			expect(() => resolveSignal("O-999")).toThrow();
+		});
+
+		test("Resolves V2 vs V3 redundant Card 7 pairs and requires explicit hardwareVersion for logical aliases", () => {
+			// V2 Annexure VI: I-54 (QLM) <-> I-105, I-48 (BL) <-> I-108
+			expect(getRedundantTwins("I-54", "v2")).toEqual(["I-105"]);
+			expect(getRedundantTwins("I-48", "v2")).toEqual(["I-108"]);
+			expect(REDUNDANT_INPUT_PAIRS.v2["I-65"]).toEqual(["I-111"]);
+
+			// V3 TC 119: I-54 (QLM) <-> I-102, I-48 (BL2) <-> I-96
+			expect(getRedundantTwins("I-54", "v3")).toEqual(["I-102"]);
+			expect(getRedundantTwins("I-48", "v3")).toEqual(["I-96"]);
+			expect(REDUNDANT_INPUT_PAIRS.v3["I-63"]).toEqual(["I-111"]);
+
+			// Shifted logical aliases resolve per selected version and throw if omitted
+			expect(() => resolveSignal("ZSMGR")).toThrow("Hardware version");
+			expect(resolveSignal("ZSMGR", "v2").tag).toBe("I-57");
+			expect(resolveSignal("ZSMGR", "v3").tag).toBe("I-21");
+			expect(resolveSignal("DJ_FB", "v2").tag).toBe("I-35");
+			expect(resolveSignal("DJ_FB", "v3").tag).toBe("I-60");
+
+			// Bidirectional redundant partner lookup (supports GUI IDs & both directions)
+			expect(getRedundantPartners("do-4-6", "v2").map((p) => p.guiId)).toEqual([
+				"do-7-9",
+			]);
+			expect(getRedundantPartners("do-7-9", "v2").map((p) => p.guiId)).toEqual([
+				"do-4-6",
+			]);
+			expect(getRedundantPartners("do-4-6", "v3").map((p) => p.guiId)).toEqual([
+				"do-7-6",
+			]);
+			expect(getRedundantPartners("do-7-6", "v3").map((p) => p.guiId)).toEqual([
+				"do-4-6",
+			]);
 		});
 	});
 
@@ -277,6 +315,53 @@ describe("Action Sequence Engine Test Suite", () => {
 			expect(written[0].value).toBe(0);
 			expect(customHarness.energizedSignals.size).toBe(0);
 		});
+
+		test("mirrors Card 7 redundant inputs for V2 (I-54 <-> I-105) and V3 (I-54 <-> I-102) and tears down both", async () => {
+			for (const [version, expectedRdtAddr] of [
+				["v2", 9], // I-105 = Board 7 Coil 9
+				["v3", 6], // I-102 = Board 7 Coil 6
+			]) {
+				const writes = [];
+				const versionHarness = new TestbenchHarness({
+					directWrite: async (params) => {
+						writes.push(params);
+						return { success: true };
+					},
+					getDeviceIp: async () => "127.0.0.1",
+					latestIndicatorState: {},
+					hardwareVersion: version,
+				});
+
+				await versionHarness.set("I-54", 1);
+				expect(writes).toEqual([
+					expect.objectContaining({ unitId: 4, address: 6, value: 1 }),
+					expect.objectContaining({
+						unitId: 7,
+						address: expectedRdtAddr,
+						value: 1,
+					}),
+				]);
+
+				// Single-channel opt-out skips Card 7 mirroring
+				writes.length = 0;
+				await versionHarness.set("I-54", 0, "Single channel test", {
+					mirrorRedundant: false,
+				});
+				expect(writes).toHaveLength(1);
+				expect(writes[0]).toMatchObject({ unitId: 4, address: 6, value: 0 });
+
+				// Teardown still cleans up the remaining energized Card 7 twin
+				writes.length = 0;
+				await versionHarness.teardown();
+				expect(writes).toEqual([
+					expect.objectContaining({
+						unitId: 7,
+						address: expectedRdtAddr,
+						value: 0,
+					}),
+				]);
+			}
+		});
 	});
 
 	describe("4. Sequence Runner Execution", () => {
@@ -328,7 +413,7 @@ describe("Action Sequence Engine Test Suite", () => {
 				],
 			};
 
-			const result = await runner.start(testSeq);
+			const result = await runner.start(testSeq, { hardwareVersion: "v2" });
 			expect(result.status).toBe("PASS");
 			expect(result.passedSteps).toBe(2);
 			expect(teardownCalled).toBe(true);
@@ -368,7 +453,7 @@ describe("Action Sequence Engine Test Suite", () => {
 				],
 			};
 
-			const result = await runner.start(testSeq);
+			const result = await runner.start(testSeq, { hardwareVersion: "v2" });
 			expect(result.status).toBe("FAIL");
 			expect(result.passedSteps).toBe(0);
 			expect(result.failureReason).toContain("O-00");
@@ -397,7 +482,7 @@ describe("Action Sequence Engine Test Suite", () => {
 			};
 
 			// Start sequence in background and abort 50ms later
-			const runPromise = runner.start(testSeq);
+			const runPromise = runner.start(testSeq, { hardwareVersion: "v2" });
 			setTimeout(() => {
 				runner.abort();
 			}, 50);
@@ -405,6 +490,145 @@ describe("Action Sequence Engine Test Suite", () => {
 			const result = await runPromise;
 			expect(result.status).toBe("ABORTED");
 		});
+
+		test("Rejects start() when hardwareVersion is not explicitly provided", async () => {
+			const runner = new SequenceRunner({
+				directWrite: async () => ({ success: true }),
+				getDeviceIp: async () => "127.0.0.1",
+				latestIndicatorState: {},
+			});
+			await expect(
+				runner.start({ id: "TEST-NO-VER", name: "No Version", steps: [] }),
+			).rejects.toThrow("Hardware version ('v2' or 'v3') must be explicitly selected");
+		});
+
+		test("Runs TC-01 under both V2 and V3 and writes exact versioned ZSMGR & Card 7 coils", async () => {
+			const registry = new SequenceRegistry(
+				path.join(__dirname, "..", "src", "sequences"),
+			);
+			registry.loadAll();
+			const tc01 = registry.get("TC-01");
+
+			for (const [version, expectedZsmgr, expectedQlmRdt, expectedBlRdt] of [
+				["v2", { unitId: 4, address: 9 }, { unitId: 7, address: 9 }, { unitId: 7, address: 12 }],
+				["v3", { unitId: 2, address: 5 }, { unitId: 7, address: 6 }, { unitId: 7, address: 0 }],
+			]) {
+				const writes = [];
+				const mockCache = { "di-4-21": { processValue: 1 } }; // O-28 LSDJ active
+				const runner = new SequenceRunner({
+					directWrite: async (params) => {
+						writes.push(params);
+						return { success: true };
+					},
+					getDeviceIp: async () => "127.0.0.1",
+					latestIndicatorState: mockCache,
+				});
+
+				const res = await runner.start(tc01, { hardwareVersion: version });
+				expect(res.status).toBe("PASS");
+
+				// Verify ZSMGR wrote to I-57 (v2) vs I-21 (v3)
+				expect(writes).toContainEqual(
+					expect.objectContaining({ ...expectedZsmgr, value: 1 }),
+				);
+				// Verify QLM (I-54) mirrored to I-105 (v2) vs I-102 (v3)
+				expect(writes).toContainEqual(
+					expect.objectContaining({ ...expectedQlmRdt, value: 1 }),
+				);
+				// Verify BL (I-48) mirrored to I-108 (v2) vs I-96 (v3)
+				expect(writes).toContainEqual(
+					expect.objectContaining({ ...expectedBlRdt, value: 1 }),
+				);
+			}
+		});
+
+		test("Executes all 11 sequences (TS-00 and TC-01..TC-10) to PASS against reactive MPCS state machine", async () => {
+			jest.setTimeout(60000);
+			const { ModbusSimulatorCluster } = require("./mpcs-8board-simulator");
+			const registry = new SequenceRegistry(
+				path.join(__dirname, "..", "src", "sequences"),
+			);
+			registry.loadAll();
+
+			// Create in-memory cluster (10 boards so O-77/O-79 VCD sequences are covered too) without opening TCP sockets
+			const cluster = new ModbusSimulatorCluster(16601, 10);
+			cluster.expectedRedundantVersion = "v2";
+			const mockCache = {};
+
+			const syncOutputsToCache = () => {
+				for (const [boardId, board] of cluster.boards.entries()) {
+					for (let addr = 16; addr < 24; addr++) {
+						mockCache[`di-${boardId}-${addr}`] = {
+							processValue: board.discreteInputs[addr] ? 1 : 0,
+						};
+					}
+				}
+			};
+			const origSetOut = cluster._setMpcsOutput.bind(cluster);
+			cluster._setMpcsOutput = (outNum, val) => {
+				origSetOut(outNum, val);
+				syncOutputsToCache();
+			};
+
+			const runner = new SequenceRunner({
+				directWrite: async ({ fc, address, value, unitId }) => {
+					const board = cluster.getBoard(unitId);
+					if (fc === "writeCoil") {
+						await board.vector.setCoil(address, value, unitId);
+					} else if (fc === "writeRegister") {
+						await board.vector.setRegister(address, value, unitId);
+					}
+					syncOutputsToCache();
+					return { success: true };
+				},
+				getDeviceIp: async () => "127.0.0.1",
+				latestIndicatorState: mockCache,
+			});
+
+			// Speed up both Date.now() and setTimeout() consistently by 10x so TestbenchHarness.wait
+			// and simulator reactive timers (DJ watchdog, Q118, VCD) stay 100% synchronized.
+			const origNow = Date.now.bind(Date);
+			const baseReal = origNow();
+			const origSetTimeout = global.setTimeout;
+			const speedFactor = 10;
+			const dateSpy = jest
+				.spyOn(Date, "now")
+				.mockImplementation(() => baseReal + (origNow() - baseReal) * speedFactor);
+			const fastSpy = jest
+				.spyOn(global, "setTimeout")
+				.mockImplementation((fn, ms, ...args) => {
+					const scaled =
+						typeof ms === "number" && ms >= 20
+							? Math.max(2, Math.floor(ms / speedFactor))
+							: ms;
+					return origSetTimeout(fn, scaled, ...args);
+				});
+
+			try {
+				const allIds = [
+					"TC-01",
+					"TC-02",
+					"TC-03",
+					"TC-04",
+					"TC-05",
+					"TC-06",
+					"TC-07",
+					"TC-08",
+					"TC-09",
+					"TC-10",
+					"TS-00",
+				];
+				for (const id of allIds) {
+					const seq = registry.get(id);
+					const res = await runner.start(seq, { hardwareVersion: "v2" });
+					expect(res.status).toBe("PASS");
+				}
+			} finally {
+				dateSpy.mockRestore();
+				fastSpy.mockRestore();
+				cluster._clearMpcsTimers();
+			}
+		}, 30000);
 	});
 
 	describe("5. Excel Test Certificate Exporter", () => {

@@ -40,6 +40,18 @@ describe("Signal Labels Unit Tests", () => {
 		expect(resolveSignalLabel("I-84", "v3")).toBe("(I-84)<br><b>Q51_FB</b>");
 		expect(resolveSignalLabel("I-123", "v2")).toBe("(I-123)<br><b>HORN</b>");
 		expect(resolveSignalLabel("I-123", "v3")).toBe("(I-123)<br><b>C103_FB</b>");
+
+		// V3 Card 4 (I-48..I-63) matches V3 Card 7 (I-96..I-111) 1-to-1 per TC 119
+		expect(resolveSignalLabel("I-55", "v3")).toBe(
+			"(I-55)<br><b>QVSI1/HVSI1</b>",
+		);
+		expect(resolveSignalLabel("I-103", "v3")).toBe(
+			"(I-103)<br><b>QVSI1/HVSI1</b>",
+		);
+		expect(resolveSignalLabel("I-60", "v3")).toBe("(I-60)<br><b>DJ_NO1</b>");
+		expect(resolveSignalLabel("I-108", "v3")).toBe("(I-108)<br><b>DJ_NO1</b>");
+		expect(resolveSignalLabel("I-55", "v2")).toBe("(I-55)<br><b>BV</b>");
+		expect(resolveSignalLabel("I-105", "v2")).toBe("(I-105)<br><b>QLM</b>");
 	});
 
 	test("resolveSignalLabel falls back to canonical ID format (I-XX) when V2 is empty/missing", () => {

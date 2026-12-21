@@ -323,11 +323,80 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	// --- Manual Dashboard v2 — directWrite event handlers ---
-	// Helper to fetch the dynamic IP of a device from the database
-	const getDeviceIp = async (devId) => {
+	// Helper to fetch dynamic IP & port of a device from the database
+	const getDeviceTarget = async (devId) => {
 		const devices = await window.api.getDevices();
 		const dev = devices.find((d) => d.id === devId);
-		return dev ? dev.ip : null;
+		if (!dev || !dev.ip) return null;
+		return { ip: dev.ip, port: dev.port || 502, id: dev.id };
+	};
+
+	let isManualInterlockEnabled = true;
+	try {
+		const savedInterlock = localStorage.getItem(
+			"manual_dashboard_interlock_enabled",
+		);
+		if (savedInterlock === "false") {
+			isManualInterlockEnabled = false;
+		}
+	} catch (e) {}
+
+	const btnManualInterlock = document.getElementById("btn-manual-interlock");
+	const updateManualInterlockButton = () => {
+		if (!btnManualInterlock) return;
+		if (isManualInterlockEnabled) {
+			btnManualInterlock.classList.add("active");
+			btnManualInterlock.textContent = "🔗 Redundant Interlock: ON";
+			btnManualInterlock.style.backgroundColor = "#0f766e";
+			btnManualInterlock.style.borderColor = "#115e59";
+			btnManualInterlock.style.color = "#fff";
+		} else {
+			btnManualInterlock.classList.remove("active");
+			btnManualInterlock.textContent = "🔓 Redundant Interlock: OFF";
+			btnManualInterlock.style.backgroundColor = "#e2e8f0";
+			btnManualInterlock.style.borderColor = "#cbd5e1";
+			btnManualInterlock.style.color = "#475569";
+		}
+	};
+	updateManualInterlockButton();
+
+	if (btnManualInterlock) {
+		btnManualInterlock.addEventListener("click", () => {
+			isManualInterlockEnabled = !isManualInterlockEnabled;
+			try {
+				localStorage.setItem(
+					"manual_dashboard_interlock_enabled",
+					String(isManualInterlockEnabled),
+				);
+			} catch (e) {}
+			updateManualInterlockButton();
+			if (typeof window.showStatus === "function") {
+				window.showStatus(
+					`Manual Dashboard Redundant Interlock ${isManualInterlockEnabled ? "ENABLED" : "DISABLED"}`,
+				);
+			}
+		});
+	}
+
+	const getActiveManualHardwareVersion = () => {
+		const bV2 = document.getElementById("btn-label-v2");
+		const bV3 = document.getElementById("btn-label-v3");
+		if (bV2 && bV2.classList.contains("active")) return "v2";
+		if (bV3 && bV3.classList.contains("active")) return "v3";
+		try {
+			const stored = localStorage.getItem("manual_dashboard_label_version");
+			if (stored === "v2" || stored === "v3") return stored;
+		} catch (e) {}
+		return null;
+	};
+
+	const setSwitchElementValue = (el, targetVal) => {
+		if (!el) return;
+		if (typeof el.setValue === "function") {
+			el.setValue(targetVal, false);
+		} else {
+			el.value = targetVal;
+		}
 	};
 
 	/* Digital output switches (webaudio-switch) — writeCoil on change */
@@ -339,23 +408,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const prevVal = val ? 0 : 1;
 			const guiId = e.target.id;
 
-			const ip = await getDeviceIp(dev);
-			if (!ip) {
+			const targetDev = await getDeviceTarget(dev);
+			if (!targetDev) {
 				window.showStatus(
 					`Cannot write: Device ${dev} is not configured or offline`,
 					true,
 				);
-				if (typeof e.target.setValue === "function") {
-					e.target.setValue(prevVal, false);
-				} else {
-					e.target.value = prevVal;
-				}
+				setSwitchElementValue(e.target, prevVal);
 				return;
 			}
 
+			// Mark desired state PENDING before Modbus write so polling loop never treats the new value as MISMATCH
+			await window.api.setDesiredState(guiId, val);
+
 			const res = await window.api.directWrite({
-				ip: ip,
-				port: 502,
+				ip: targetDev.ip,
+				port: targetDev.port,
 				fc: "writeCoil",
 				address: addr,
 				value: !!val,
@@ -363,21 +431,62 @@ document.addEventListener("DOMContentLoaded", async () => {
 			});
 
 			if (!res || !res.success) {
+				await window.api.setDesiredState(guiId, prevVal);
 				const errMsg =
 					res && res.error
 						? res.error
 						: `Device ${dev} is offline or write failed`;
 				window.showStatus(`Cannot write: ${errMsg}`, true);
-				if (typeof e.target.setValue === "function") {
-					e.target.setValue(prevVal, false);
-				} else {
-					e.target.value = prevVal;
-				}
+				setSwitchElementValue(e.target, prevVal);
 				return;
 			}
 
-			// Save desired state ONLY after successful write
-			await window.api.setDesiredState(guiId, val);
+			// Mirror to redundant twin when Manual Redundant Interlock is enabled
+			if (isManualInterlockEnabled && window.api.getRedundantPartners) {
+				const activeVersion = getActiveManualHardwareVersion();
+				if (activeVersion) {
+					try {
+						const partners = await window.api.getRedundantPartners(
+							guiId,
+							activeVersion,
+						);
+						for (const partner of partners) {
+							const partnerEl = document.getElementById(partner.guiId);
+							const partnerDev = await getDeviceTarget(partner.devId);
+							if (!partnerDev) {
+								window.showStatus(
+									`Redundant twin ${partner.tag} (Device ${partner.devId}) is offline`,
+									true,
+								);
+								continue;
+							}
+							// Mark desired state PENDING before Modbus write so polling loop never treats the new value as MISMATCH
+							await window.api.setDesiredState(partner.guiId, val);
+							const pRes = await window.api.directWrite({
+								ip: partnerDev.ip,
+								port: partnerDev.port,
+								fc: "writeCoil",
+								address: partner.address,
+								value: !!val,
+								unitId: partner.devId,
+							});
+							if (pRes && pRes.success) {
+								setSwitchElementValue(partnerEl, val ? 1 : 0);
+							} else {
+								await window.api.setDesiredState(partner.guiId, prevVal);
+								const pErr =
+									pRes && pRes.error ? pRes.error : "Modbus write failed";
+								window.showStatus(
+									`Redundant twin ${partner.tag} write failed: ${pErr}`,
+									true,
+								);
+							}
+						}
+					} catch (rdtErr) {
+						console.error("Redundant interlock mirroring error:", rdtErr);
+					}
+				}
+			}
 		});
 	});
 
@@ -395,8 +504,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 			);
 			const guiId = e.target.id;
 
-			const ip = await getDeviceIp(dev);
-			if (!ip) {
+			const targetDev = await getDeviceTarget(dev);
+			if (!targetDev) {
 				window.showStatus(
 					`Cannot write: Device ${dev} is not configured or offline`,
 					true,
@@ -411,8 +520,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 
 			const res = await window.api.directWrite({
-				ip: ip,
-				port: 502,
+				ip: targetDev.ip,
+				port: targetDev.port,
 				fc: "writeRegister",
 				address: addr,
 				value: rawVal,
@@ -940,6 +1049,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 		}
 
+		const seqHwEl = document.getElementById("seq-hw-version");
+		if (seqHwEl && seqHwEl.value !== activeVersion) {
+			seqHwEl.value = activeVersion;
+		}
+
 		const resolver =
 			window.resolveSignalLabel ||
 			(typeof resolveSignalLabel === "function" ? resolveSignalLabel : null);
@@ -979,6 +1093,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	// --- Action Sequence Dashboard Controller ---
 	const seqSelect = document.getElementById("seq-select");
+	const seqHwVersion = document.getElementById("seq-hw-version");
 	const btnStartSeq = document.getElementById("btn-start-seq");
 	const btnStopSeq = document.getElementById("btn-stop-seq");
 	const chkDebugFreeze = document.getElementById("chk-debug-freeze");
@@ -1165,11 +1280,34 @@ document.addEventListener("DOMContentLoaded", async () => {
 		seqSelect.addEventListener("change", onSequenceSelectionChanged);
 	}
 
+	if (seqHwVersion) {
+		seqHwVersion.addEventListener("change", () => {
+			const chosen = seqHwVersion.value;
+			if (chosen === "v2" || chosen === "v3") {
+				applySignalLabelVersion(chosen);
+			}
+		});
+	}
+
+	const getSelectedHardwareVersion = () => {
+		if (seqHwVersion && (seqHwVersion.value === "v2" || seqHwVersion.value === "v3")) {
+			return seqHwVersion.value;
+		}
+		if (btnLabelV2 && btnLabelV2.classList.contains("active")) return "v2";
+		if (btnLabelV3 && btnLabelV3.classList.contains("active")) return "v3";
+		return null;
+	};
+
 	if (btnStartSeq) {
 		btnStartSeq.addEventListener("click", async () => {
 			const seqId = seqSelect ? seqSelect.value : null;
 			if (!seqId) {
 				alert("Please select a sequence to run.");
+				return;
+			}
+			const hardwareVersion = getSelectedHardwareVersion();
+			if (!hardwareVersion) {
+				alert("Please select MPCS Hardware Spec (V2 or V3) before running a sequence.");
 				return;
 			}
 			const debugFreeze = chkDebugFreeze ? chkDebugFreeze.checked : false;
@@ -1187,13 +1325,27 @@ document.addEventListener("DOMContentLoaded", async () => {
 				}
 			}, 100);
 
-			appendSeqLog(`=== STARTING SEQUENCE: ${seqId} ===`);
+			appendSeqLog(
+				`=== STARTING SEQUENCE: ${seqId} [MPCS ${hardwareVersion.toUpperCase()}] ===`,
+			);
 			try {
-				await window.api.startSequence(seqId, {
+				const res = await window.api.startSequence(seqId, {
 					debugFreezeOnFailure: debugFreeze,
+					hardwareVersion,
 				});
+				if (res && res.success === false) {
+					appendSeqLog(`[ERROR] ${res.error || "Failed to start sequence"}`);
+					if (activeSeqTimer) clearInterval(activeSeqTimer);
+					btnStartSeq.style.display = "inline-flex";
+					if (btnStopSeq) btnStopSeq.style.display = "none";
+					if (seqActiveBadge) seqActiveBadge.style.display = "none";
+				}
 			} catch (err) {
 				appendSeqLog(`[ERROR] ${err.message}`);
+				if (activeSeqTimer) clearInterval(activeSeqTimer);
+				btnStartSeq.style.display = "inline-flex";
+				if (btnStopSeq) btnStopSeq.style.display = "none";
+				if (seqActiveBadge) seqActiveBadge.style.display = "none";
 			}
 		});
 	}

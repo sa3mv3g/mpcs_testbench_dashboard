@@ -61,15 +61,15 @@ const SIGNAL_LABELS = {
 		v2: "HVRH_2",
 	},
 	"I-13": {
-		v3: "QVSI1 / HVSI1",
+		v3: "HMCS-1_1",
 		v2: "QVSI1 / HVSI1",
 	},
 	"I-14": {
-		v3: "QVSI2 / HVSI2",
+		v3: "HMCS-1_1,2",
 		v2: "QVSI2 / HVSI2",
 	},
 	"I-15": {
-		v3: "BLVMT",
+		v3: "RSI",
 		v2: "BLVMT",
 	},
 	"I-16": {
@@ -77,7 +77,7 @@ const SIGNAL_LABELS = {
 		v2: "ASMGR (BN)",
 	},
 	"I-17": {
-		v3: "BLCP/ BLCPD",
+		v3: "C106_FB",
 		v2: "BLCP/ BLCPD",
 	},
 	"I-18": {
@@ -93,11 +93,11 @@ const SIGNAL_LABELS = {
 		v2: "GR-0_31",
 	},
 	"I-21": {
-		v3: "QPH/HPH",
+		v3: "ZSMGR",
 		v2: "QPH/HPH",
 	},
 	"I-22": {
-		v3: "QVSL1/ HVSL1",
+		v3: "ZSMS",
 		v2: "QVSL1/ HVSL1",
 	},
 	"I-23": {
@@ -109,7 +109,7 @@ const SIGNAL_LABELS = {
 		v2: "ASMGR (ON)",
 	},
 	"I-25": {
-		v3: "QVSL2/ HVSL2",
+		v3: "L1_FB",
 		v2: "QVSL2/ HVSL2",
 	},
 	"I-26": {
@@ -149,7 +149,7 @@ const SIGNAL_LABELS = {
 		v2: "MP (+,N,-) B",
 	},
 	"I-35": {
-		v3: "DJ_FB",
+		v3: "BV",
 		v2: "DJ_FB",
 	},
 	"I-36": {
@@ -201,7 +201,7 @@ const SIGNAL_LABELS = {
 		v2: "QF & QE",
 	},
 	"I-48": {
-		v3: "BL",
+		v3: "BL2",
 		v2: "BL",
 	},
 	"I-49": {
@@ -229,35 +229,35 @@ const SIGNAL_LABELS = {
 		v2: "QLM",
 	},
 	"I-55": {
-		v3: "BV",
+		v3: "QVSI1/HVSI1",
 		v2: "BV",
 	},
 	"I-56": {
-		v3: "C106_FB",
+		v3: "QVSI2/HVSI2",
 		v2: "C106_FB",
 	},
 	"I-57": {
-		v3: "ZSMGR",
+		v3: "QPH/HPH",
 		v2: "ZSMGR",
 	},
 	"I-58": {
-		v3: "ZSMS",
+		v3: "QVSL1/HVSL1",
 		v2: "ZSMS",
 	},
 	"I-59": {
-		v3: "RSI",
+		v3: "QVSL2/HVSL2",
 		v2: "RSI",
 	},
 	"I-60": {
-		v3: "HMCS",
+		v3: "DJ_NO1",
 		v2: "HMCS",
 	},
 	"I-61": {
-		v3: "L1 TO L6_FB",
+		v3: "BLVMT",
 		v2: "L1 TO L6_FB",
 	},
 	"I-62": {
-		v3: "HMCS & QD",
+		v3: "BLCPD",
 		v2: "HMCS & QD",
 	},
 	"I-63": {
@@ -394,7 +394,7 @@ const SIGNAL_LABELS = {
 	},
 	"I-96": {
 		v3: "BL2",
-		v2: "QVSI1/ HVSI1",
+		v2: "QVSI2 / HVSI2",
 	},
 	"I-97": {
 		v3: "QOA/QSIT",

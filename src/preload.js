@@ -62,6 +62,12 @@ contextBridge.exposeInMainWorld("api", {
 		ipcRenderer.invoke("db:deleteDeviceRegister", id),
 
 	// Sequence Engine API
+	getRedundantPartners: (signalOrGuiId, hardwareVersion) =>
+		ipcRenderer.invoke(
+			"signalMap:getRedundantPartners",
+			signalOrGuiId,
+			hardwareVersion,
+		),
 	listSequences: () => ipcRenderer.invoke("sequence:list"),
 	getSequence: (id) => ipcRenderer.invoke("sequence:get", id),
 	startSequence: (sequenceId, options) =>

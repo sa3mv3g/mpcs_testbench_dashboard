@@ -29,6 +29,10 @@ const ss = require("simple-statistics");
 const { SequenceRegistry } = require("./sequence-engine/registry");
 const { SequenceRunner } = require("./sequence-engine/runner");
 const {
+	assertHardwareVersion,
+	getRedundantPartners,
+} = require("./sequence-engine/signal-map");
+const {
 	generateSequenceCertificateWorkbook,
 } = require("./sequence-engine/exporter");
 
@@ -1381,7 +1385,7 @@ ipcMain.handle("sequence:list", async () => {
 });
 
 ipcMain.handle("sequence:get", async (event, id) => {
-	return sequenceRegistry.get(id);
+	return sequenceRegistry.getSerializable(id);
 });
 
 ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
@@ -1394,6 +1398,15 @@ ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 			error: `Sequence "${sequenceId}" not found in registry`,
 		};
 	}
+
+	let hardwareVersion;
+	try {
+		hardwareVersion = assertHardwareVersion(runOptions.hardwareVersion);
+	} catch (verErr) {
+		log.error(`[IPC] sequence:start — ${verErr.message}`);
+		return { success: false, error: verErr.message };
+	}
+
 	let metadata = {};
 	try {
 		metadata = await db.getTestMetadata();
@@ -1402,7 +1415,11 @@ ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 	}
 
 	try {
-		const result = await sequenceRunner.start(seq, { ...runOptions, metadata });
+		const result = await sequenceRunner.start(seq, {
+			...runOptions,
+			hardwareVersion,
+			metadata,
+		});
 		return { success: true, result };
 	} catch (err) {
 		log.error(`[IPC] sequence:start — sequence error: ${err.message}`);
@@ -1414,6 +1431,13 @@ ipcMain.handle("sequence:stop", async () => {
 	log.info("[IPC] sequence:stop — user requested abort");
 	return await sequenceRunner.abort();
 });
+
+ipcMain.handle(
+	"signalMap:getRedundantPartners",
+	async (event, signalOrGuiId, hardwareVersion) => {
+		return getRedundantPartners(signalOrGuiId, hardwareVersion);
+	},
+);
 
 ipcMain.handle("sequence:history", async (event, limit) => {
 	return await db.getSequenceRunHistory(limit || 50);
