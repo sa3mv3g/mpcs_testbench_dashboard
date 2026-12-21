@@ -85,7 +85,12 @@ async function applyPreBootPresets(bench) {
 		"QVSI2 / HVSI2: Silicon Rectifier 2 Airflow Normal",
 	);
 
-	bench.log("All 21 baseline presets successfully asserted.");
+	// 6. Graduator & Traction Pre-Arming Interlocks
+	await bench.set("I-57", 1, "ZSMGR: Tap Changer selector switch in Normal position");
+	await bench.set("I-31", 1, "CTF_RUN: Changeover drum pre-armed in Traction position");
+	await bench.set("I-32", 0, "MPJ_REV: Reverse direction kept OFF for Forward mode");
+
+	bench.log("All baseline presets successfully asserted.");
 }
 
 module.exports = {
