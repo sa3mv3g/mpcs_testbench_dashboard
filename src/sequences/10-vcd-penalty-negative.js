@@ -26,18 +26,19 @@ module.exports = {
 				await bench.set("OHE_CATENARY", 25);
 				await bench.set("AUX_WINDING", 380);
 				await bench.set("I-00", 1);
-				await bench.set("I-35", 1);
+				await bench.set("DJ_FB", 1);
+				await bench.set("I-71", 1);
 				await bench.set("I-18", 1);
 				await bench.set("ARNO_BUS", 380);
 				await bench.set("I-04", 1);
 				await bench.set("I-02", 1);
 				await bench.set("I-03", 1);
 				await bench.set("I-27", 1);
-				await bench.set("I-15", 1);
+				await bench.set("BLVMT", 1);
 				await bench.set("I-30", 1);
 				await bench.set("I-31", 1);
 				await bench.set("I-19", 0);
-				await bench.set("I-61", 1);
+				await bench.set("L1_L6_FB", 1);
 				await bench.set("TM_VOLTAGE", 100);
 				await bench.wait(500);
 			},

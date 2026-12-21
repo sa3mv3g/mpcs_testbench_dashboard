@@ -27,7 +27,8 @@ module.exports = {
 				await bench.set("AUX_WINDING", 380);
 				await bench.set("I-00", 1);
 				await bench.pulse("I-01", 1, 2000);
-				await bench.set("I-35", 1);
+				await bench.set("DJ_FB", 1);
+				await bench.set("I-71", 1);
 				await bench.set("I-18", 1);
 				await bench.set("ARNO_BUS", 380);
 				bench.log(

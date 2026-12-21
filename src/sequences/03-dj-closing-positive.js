@@ -60,13 +60,18 @@ module.exports = {
 			},
 		},
 		{
-			name: "6. Inject Synchronous DJ & Compressor Feedback (Within 4.0s)",
+			name: "6. Inject Synchronous DJ, CHBA & Compressor Feedback (< 5.6s)",
 			run: async (bench) => {
-				// Feedbacks must arrive before the 4.0s watchdog timer expires
+				// Feedbacks must arrive before the 5.6s watchdog timer expires
 				await bench.set(
-					"I-35",
+					"DJ_FB",
 					1,
-					"I-35 (DJ FB): Main breaker auxiliary contact closed",
+					"DJ_FB: Main breaker auxiliary contact closed (<1.0s)",
+				);
+				await bench.set(
+					"I-71",
+					1,
+					"I-71 (CHBA): Auxiliary battery charger healthy (<5.6s)",
 				);
 				await bench.set(
 					"I-18",

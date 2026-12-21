@@ -26,7 +26,8 @@ module.exports = {
 				await bench.set("OHE_CATENARY", 25);
 				await bench.set("AUX_WINDING", 380);
 				await bench.set("I-00", 1);
-				await bench.set("I-35", 1, "DJ Closed");
+				await bench.set("DJ_FB", 1, "DJ Closed");
+				await bench.set("I-71", 1, "CHBA Healthy");
 				await bench.set("I-18", 1, "MCP Running");
 				await bench.set("ARNO_BUS", 380);
 				await bench.wait(500);

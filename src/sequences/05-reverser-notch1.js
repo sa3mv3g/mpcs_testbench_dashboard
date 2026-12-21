@@ -26,7 +26,8 @@ module.exports = {
 				await bench.set("OHE_CATENARY", 25);
 				await bench.set("AUX_WINDING", 380);
 				await bench.set("I-00", 1);
-				await bench.set("I-35", 1);
+				await bench.set("DJ_FB", 1);
+				await bench.set("I-71", 1);
 				await bench.set("I-18", 1);
 				await bench.set("ARNO_BUS", 380);
 				await bench.set("I-04", 1);
@@ -38,15 +39,16 @@ module.exports = {
 		{
 			name: "2. Engage Reverser Forward & Blower Contactor Switch",
 			run: async (bench) => {
+				await bench.set("I-32", 0, "I-32 (MPJ REV): Keep Reverse OFF");
 				await bench.set(
 					"I-27",
 					1,
 					"I-27 (MPJ FOR): Reverser handle in Forward",
 				);
 				await bench.set(
-					"I-15",
+					"BLVMT",
 					1,
-					"I-15 (BLVMT): Traction motor blower start switch",
+					"BLVMT: Traction motor blower start switch",
 				);
 			},
 		},
@@ -94,12 +96,13 @@ module.exports = {
 			name: "7. Inject Tap Changer Notch 1 & Contactor Feedback (< 1.0s)",
 			run: async (bench) => {
 				// Immediate feedback within 1.0s of line contactors:
-				// Tap changer moved off Notch 0 (I-19 drops Low), and contactors confirmed closed (I-61 High)
+				// Tap changer moved off Notch 0 (I-19 drops Low), pulse I-24 (0.4s), and confirm contactors (L1_L6_FB High)
 				await bench.set("I-19", 0, "I-19 (GR-0): Tap changer left Notch 0");
+				await bench.pulse("I-24", 1, 400, "I-24 (ASMGR ON): Notch-1 progression pulse");
 				await bench.set(
-					"I-61",
+					"L1_L6_FB",
 					1,
-					"I-61 (L1-L6 FB): Line contactor auxiliary feedback",
+					"L1-L6 FB: Line contactor auxiliary feedback",
 				);
 				await bench.set(
 					"TM_VOLTAGE",

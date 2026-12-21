@@ -50,7 +50,8 @@ module.exports = {
 				bench.log(
 					"--- FAULT INJECTION: Providing I-35 DJ feedback but omitting I-18 compressor feedback ---",
 				);
-				await bench.set("I-35", 1, "DJ Auxiliary Feedback Healthy");
+				await bench.set("DJ_FB", 1, "DJ Auxiliary Feedback Healthy");
+				await bench.set("I-71", 1, "CHBA Healthy");
 				await bench.set("ARNO_BUS", 380);
 				// I-18 remains 0!
 			},

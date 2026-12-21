@@ -75,11 +75,16 @@ module.exports = {
 		{
 			name: "Step 5: Critical DJ & Compressor Feedback Synchronization (< 4.0s)",
 			run: async (bench) => {
-				// Inject feedbacks within the critical 4-second closing window:
+				// Inject feedbacks within the critical 5.6-second closing window:
 				await bench.set(
-					"I-35",
+					"DJ_FB",
 					1,
-					"I-35 (DJ FB): Breaker auxiliary contact closed",
+					"DJ_FB: Breaker auxiliary contact closed (<1.0s)",
+				);
+				await bench.set(
+					"I-71",
+					1,
+					"I-71 (CHBA): Auxiliary battery charger healthy (<5.6s)",
 				);
 				await bench.set(
 					"I-18",
@@ -139,11 +144,12 @@ module.exports = {
 		{
 			name: "Step 7: Traction Mode Setup & Reverser Direction",
 			run: async (bench) => {
+				await bench.set("I-32", 0, "I-32 (MPJ REV): Keep Reverse OFF");
 				await bench.set("I-27", 1, "I-27 (MPJ FOR): Reverser Forward");
 				await bench.set(
-					"I-15",
+					"BLVMT",
 					1,
-					"I-15 (BLVMT): Traction motor blower start switch",
+					"BLVMT: Traction motor blower start switch",
 				);
 				// Satisfy Gap 1:
 				await bench.set("I-30", 1, "I-30 (MP_RUN): Master Controller in RUN");
@@ -172,12 +178,13 @@ module.exports = {
 					within: 2000,
 					desc: "O-27 (L4-6) energized",
 				});
-				// Immediate feedback within 1.0s:
+				// Immediate feedback within 1.0s + 0.4s ASMGR notch progression pulse:
 				await bench.set("I-19", 0, "I-19 (GR-0): Tap changer left Notch 0");
+				await bench.pulse("I-24", 1, 400, "I-24 (ASMGR ON): Notch-1 progression pulse");
 				await bench.set(
-					"I-61",
+					"L1_L6_FB",
 					1,
-					"I-61 (L1-L6 FB): Line contactor auxiliary feedback",
+					"L1-L6 FB: Line contactor auxiliary feedback",
 				);
 				await bench.set(
 					"TM_VOLTAGE",
@@ -197,10 +204,10 @@ module.exports = {
 				});
 				// Operator acknowledges warning within 8s grace window
 				await bench.pulse(
-					"I-126",
+					"VCD_RESET",
 					1,
 					1000,
-					"I-126 (VCD RESET): Alertness acknowledgment",
+					"VCD RESET: Alertness acknowledgment",
 				);
 				await bench.expect("O-79", 0, {
 					within: 2000,

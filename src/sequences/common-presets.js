@@ -16,9 +16,9 @@ async function applyPreBootPresets(bench) {
 
 	// 2. Pneumatic Pressure Governors (Healthy air pressures)
 	await bench.set(
-		"I-17",
+		"BLCPD",
 		1,
-		"RGCP: Main Reservoir Pressure Normal (8.5-10.0 kg/cm²)",
+		"RGCP / BLCPD: Main Reservoir Pressure Normal (8.5-10.0 kg/cm²)",
 	);
 	await bench.set(
 		"I-65",
@@ -49,21 +49,19 @@ async function applyPreBootPresets(bench) {
 	await bench.set("I-53", 1, "QRSI2: Silicon Rectifier 2 Protection Healthy");
 	await bench.set("I-54", 1, "QLM: Primary Transformer HV Overcurrent Healthy");
 	await bench.set("I-64", 1, "QLA FB: Auxiliary Winding Overcurrent Healthy");
-	await bench.set("I-65", 1, "QPDJ FB: DJ Air Reservoir Pressure Healthy");
 	await bench.set("I-63", 1, "C118 N/C: Starting contactor interlock healthy");
-	await bench.set("I-45", 1, "RGEB: Brake Pipe Pressure Charged");
 	await bench.set("I-85", 1, "ES_DJ: Emergency Switch DJ Trip healthy");
 
 	// Essential Rule #1: Keep Blower Feedbacks and BV at 0V Before DJ Close
 	await bench.set("I-23", 0, "C105_FB: Blower 1 feedback 0V before DJ close");
-	await bench.set("I-56", 0, "C106_FB: Blower 2 feedback 0V before DJ close");
+	await bench.set("C106_FB", 0, "C106_FB: Blower 2 feedback 0V before DJ close");
 	await bench.set("I-66", 0, "C107_FB: Blower 3 feedback 0V before DJ close");
-	await bench.set("I-55", 0, "BV: Brake Cylinder Pressure switch OFF before DJ close");
+	await bench.set("BV", 0, "BV: Brake Cylinder Pressure switch OFF before DJ close");
 
 	// 5. Equipment Isolating Cut-Out Switches (All normal '1' position)
-	await bench.set("I-60", 1, "HMCS 1,2: Traction Motor Cutout Normal");
+	await bench.set("HMCS", 1, "HMCS 1,2: Traction Motor Cutout Normal");
 	await bench.set(
-		"I-62",
+		"HMCS_QD",
 		1,
 		"HMCS & QD: Wheel Slip Differential Circuit Normal",
 	);
@@ -75,18 +73,18 @@ async function applyPreBootPresets(bench) {
 		"HVRH_1: Dynamic Brake Resistor Blower Switch Normal",
 	);
 	await bench.set(
-		"I-13",
+		"QVSI1",
 		1,
 		"QVSI1 / HVSI1: Silicon Rectifier 1 Airflow Normal",
 	);
 	await bench.set(
-		"I-14",
+		"QVSI2",
 		1,
 		"QVSI2 / HVSI2: Silicon Rectifier 2 Airflow Normal",
 	);
 
 	// 6. Graduator & Traction Pre-Arming Interlocks
-	await bench.set("I-57", 1, "ZSMGR: Tap Changer selector switch in Normal position");
+	await bench.set("ZSMGR", 1, "ZSMGR: Tap Changer selector switch in Normal position");
 	await bench.set("I-31", 1, "CTF_RUN: Changeover drum pre-armed in Traction position");
 	await bench.set("I-32", 0, "MPJ_REV: Reverse direction kept OFF for Forward mode");
 
