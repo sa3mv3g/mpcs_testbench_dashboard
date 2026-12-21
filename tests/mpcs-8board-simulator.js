@@ -203,6 +203,22 @@ class ModbusSimulatorCluster {
 		this.basePort = basePort;
 		this.numBoards = numBoards;
 		this.feedbackDelayMs = 0;
+		this.expectedRedundantVersion = null; // Optional 'v2' | 'v3' strict redundant check
+		this._mpcsState = {
+			djLatched: false,
+			djClosed: false,
+			djWatchdogTripped: false,
+			q118Tripped: false,
+			q118Satisfied: false,
+			lineContactorsLatched: false,
+			vcdWarnActive: false,
+			vcdPenaltyTripped: false,
+			djWatchdogTimer: null,
+			q118Timer: null,
+			vcdWarnTimer: null,
+			vcdPenaltyTimer: null,
+			tc01DelayTimer: null,
+		};
 		for (let i = 0; i < numBoards; i++) {
 			const boardId = i + 1;
 			const port = basePort + i;
@@ -211,77 +227,327 @@ class ModbusSimulatorCluster {
 		this.setReactiveLogic(this._defaultReactiveLogic);
 	}
 
-	// Default reactive logic for MPCS simulation
+	_clearMpcsTimers() {
+		const s = this._mpcsState;
+		if (!s) return;
+		for (const key of [
+			"djWatchdogTimer",
+			"q118Timer",
+			"vcdWarnTimer",
+			"vcdPenaltyTimer",
+			"tc01DelayTimer",
+		]) {
+			if (s[key]) {
+				clearTimeout(s[key]);
+				s[key] = null;
+			}
+		}
+	}
+
+	_getCoilBit(bitNum) {
+		const boardId = Math.floor(bitNum / 16) + 1;
+		const addr = bitNum % 16;
+		if (!this.boards.has(boardId)) return false;
+		return Boolean(this.getBoard(boardId).coils[addr]);
+	}
+
+	_setMpcsOutput(outNum, val) {
+		const boardId = Math.floor(outNum / 8) + 1;
+		const pos = (outNum % 8) + 1;
+		const addr = DI_POS_TO_ADDR[pos];
+		if (!this.boards.has(boardId) || addr === undefined) return;
+		const b = this.getBoard(boardId);
+		const bit = val ? 1 : 0;
+		b.discreteInputs[addr] = bit;
+		b.coils[addr] = bit;
+	}
+
+	// Default closed-loop reactive logic for Medha MPCS simulation (TC-01..TC-10 & TS-00)
 	_defaultReactiveLogic = (cluster, sourceBoardId, fc, address, value) => {
-		// Example: If I-00 (Board 1, Coil 0) is written, set O-00 (Board 1, Discrete Input 23) to 1
-		// This mimics a simple feedback loop for Cab Activation (I-00 is Cab Active)
-		if (sourceBoardId === 1 && fc === 5 && address === 0 && value === 1) {
-			// I-00 ON
-			const targetBoard = cluster.getBoard(1);
-			targetBoard.discreteInputs[DI_POS_TO_ADDR[1]] = 1; // O-00 ON
-			targetBoard.coils[DI_POS_TO_ADDR[1]] = 1;
-			console.log(
-				`[Reactive] Board 1 Coil 0 ON -> Board 1 Discrete Input ${DI_POS_TO_ADDR[1]} ON`,
-			);
-		} else if (
-			sourceBoardId === 1 &&
-			fc === 5 &&
-			address === 0 &&
-			value === 0
-		) {
-			// I-00 OFF
-			const targetBoard = cluster.getBoard(1);
-			targetBoard.discreteInputs[DI_POS_TO_ADDR[1]] = 0; // O-00 OFF
-			targetBoard.coils[DI_POS_TO_ADDR[1]] = 0;
-			console.log(
-				`[Reactive] Board 1 Coil 0 OFF -> Board 1 Discrete Input ${DI_POS_TO_ADDR[1]} OFF`,
-			);
+		const s = cluster._mpcsState;
+		const b1 = cluster.boards.has(1) ? cluster.getBoard(1) : null;
+		const b4 = cluster.boards.has(4) ? cluster.getBoard(4) : null;
+		const b5 = cluster.boards.has(5) ? cluster.getBoard(5) : null;
+		const b7 = cluster.boards.has(7) ? cluster.getBoard(7) : null;
+
+		const isV3 = cluster.expectedRedundantVersion === "v3";
+		const hasCabRedundantMatch = () => {
+			if (!b7 || !cluster.expectedRedundantVersion) return true;
+			if (cluster.expectedRedundantVersion === "v2") {
+				return Boolean(b7.coils[12]); // I-108 (BL)
+			}
+			if (cluster.expectedRedundantVersion === "v3") {
+				return Boolean(b7.coils[0]); // I-96 (BL2)
+			}
+			return true;
+		};
+		const hasSafetyRedundantMatch = () => {
+			if (!b7 || !cluster.expectedRedundantVersion) return true;
+			if (cluster.expectedRedundantVersion === "v2") {
+				return Boolean(b7.coils[9]); // I-105 (QLM)
+			}
+			if (cluster.expectedRedundantVersion === "v3") {
+				return Boolean(b7.coils[6]); // I-102 (QLM)
+			}
+			return true;
+		};
+
+		const cabActive =
+			Boolean(b1 && b1.holdingRegisters[0] >= 100) &&
+			cluster._getCoilBit(48) &&
+			cluster._getCoilBit(72) &&
+			hasCabRedundantMatch();
+
+		const safetyHealthy =
+			cluster._getCoilBit(49) &&
+			cluster._getCoilBit(50) &&
+			cluster._getCoilBit(51) &&
+			cluster._getCoilBit(52) &&
+			cluster._getCoilBit(53) &&
+			cluster._getCoilBit(54) &&
+			cluster._getCoilBit(64) &&
+			cluster._getCoilBit(63) &&
+			cluster._getCoilBit(45) &&
+			cluster._getCoilBit(85) &&
+			hasSafetyRedundantMatch();
+
+		const djFb = isV3 ? cluster._getCoilBit(60) : cluster._getCoilBit(35);
+		const blvmtOn = isV3 ? cluster._getCoilBit(61) : cluster._getCoilBit(15);
+		const vcdResetOn = isV3
+			? cluster._getCoilBit(88)
+			: cluster._getCoilBit(126);
+		const arnoBus = b4 ? b4.holdingRegisters[0] : 0;
+		const tmVoltage = b5 ? b5.holdingRegisters[0] : 0;
+		const bldjOn = cluster._getCoilBit(0);
+		const bprdjOn = cluster._getCoilBit(1);
+		const blowersOk =
+			cluster._getCoilBit(4) ||
+			cluster._getCoilBit(2) ||
+			cluster._getCoilBit(3);
+
+		// If Cab is OFF, reset MPCS state & all outputs
+		if (!cabActive) {
+			cluster._clearMpcsTimers();
+			s.djLatched = false;
+			s.djClosed = false;
+			s.djWatchdogTripped = false;
+			s.q118Tripped = false;
+			s.q118Satisfied = false;
+			s.lineContactorsLatched = false;
+			s.vcdWarnActive = false;
+			s.vcdPenaltyTripped = false;
+			for (const o of [0, 1, 2, 10, 26, 27, 28, 77, 79]) {
+				cluster._setMpcsOutput(o, 0);
+			}
+			return;
 		}
 
-		// TC-01 Cab Activation reactive rule:
-		// Stimulus: BATTERY_VOLTAGE (Board 1 HR 0 >= 100), I-48 (Board 4 Coil 0), I-72 (Board 5 Coil 8)
-		// Feedback: O-28 (Board 4 DI_POS_TO_ADDR[5] = 21)
-		if (
-			cluster.boards.has(1) &&
-			cluster.boards.has(4) &&
-			cluster.boards.has(5)
-		) {
-			const b1 = cluster.getBoard(1);
-			const b4 = cluster.getBoard(4);
-			const b5 = cluster.getBoard(5);
-			const o28Addr = DI_POS_TO_ADDR[5]; // 21
-			const isTc01Active = () =>
-				b1.holdingRegisters[0] >= 100 &&
-				Boolean(b4.coils[0]) &&
-				Boolean(b5.coils[8]);
+		// 1. Pantograph Electrovalve (O-02 VEPT1)
+		const pantoCmd = cluster._getCoilBit(5) || cluster._getCoilBit(6);
+		cluster._setMpcsOutput(2, pantoCmd ? 1 : 0);
 
-			if (isTc01Active()) {
-				if (cluster.feedbackDelayMs > 0) {
-					setTimeout(() => {
-						if (isTc01Active()) {
-							b4.discreteInputs[o28Addr] = 1;
-							b4.coils[o28Addr] = 1;
+		// 2. Safety Fault Trip (e.g. QLM I-54 dropped to 0 in TS-00 Step 10)
+		if (!safetyHealthy) {
+			s.djLatched = false;
+			s.djClosed = false;
+			s.lineContactorsLatched = false;
+			if (s.djWatchdogTimer) {
+				clearTimeout(s.djWatchdogTimer);
+				s.djWatchdogTimer = null;
+			}
+			if (s.q118Timer) {
+				clearTimeout(s.q118Timer);
+				s.q118Timer = null;
+			}
+		} else {
+			// Reset fault trip latches if BP1DJ is newly pressed
+			if (sourceBoardId === 1 && fc === 5 && address === 1 && value === 1) {
+				s.djWatchdogTripped = false;
+				s.q118Tripped = false;
+				s.vcdPenaltyTripped = false;
+			}
+
+			// DJ Closing Command via BP1DJ (I-01) while BLDJ (I-00) is ON
+			if (
+				bldjOn &&
+				bprdjOn &&
+				!s.djWatchdogTripped &&
+				!s.q118Tripped &&
+				!s.vcdPenaltyTripped
+			) {
+				if (!s.djLatched) {
+					s.djLatched = true;
+					if (s.djWatchdogTimer) clearTimeout(s.djWatchdogTimer);
+					s.djWatchdogTimer = setTimeout(() => {
+						s.djWatchdogTimer = null;
+						const curDjFb = isV3
+							? cluster._getCoilBit(60)
+							: cluster._getCoilBit(35);
+						if (!curDjFb && s.djLatched) {
+							s.djWatchdogTripped = true;
+							s.djLatched = false;
+							s.djClosed = false;
+							cluster._setMpcsOutput(0, 0);
+							cluster._setMpcsOutput(28, 1);
 						}
-					}, cluster.feedbackDelayMs);
-				} else {
-					b4.discreteInputs[o28Addr] = 1;
-					b4.coils[o28Addr] = 1;
+					}, 3000);
 				}
-			} else {
-				b4.discreteInputs[o28Addr] = 0;
-				b4.coils[o28Addr] = 0;
+			}
+
+			// Support sequences that start with DJ already closed (e.g. TC-04, TC-05, TC-06, TC-10)
+			if (
+				bldjOn &&
+				djFb &&
+				cluster._getCoilBit(18) &&
+				arnoBus >= 300 &&
+				!s.djWatchdogTripped &&
+				!s.q118Tripped &&
+				!s.vcdPenaltyTripped
+			) {
+				s.djLatched = true;
+			}
+
+			if (!bldjOn) {
+				s.djLatched = false;
+				s.djClosed = false;
+				if (s.djWatchdogTimer) {
+					clearTimeout(s.djWatchdogTimer);
+					s.djWatchdogTimer = null;
+				}
+				if (s.q118Timer) {
+					clearTimeout(s.q118Timer);
+					s.q118Timer = null;
+				}
 			}
 		}
 
-		// Additional reactive rules for other signals/boards can be added here
-		// Example: If a holding register on board 2 is written, reflect it to an input register on board 3
-		if (sourceBoardId === 2 && fc === 6 && address === 0) {
-			// Board 2 Holding Register 0 written
-			const targetBoard = cluster.getBoard(3);
-			targetBoard.inputRegisters[0] = value;
-			console.log(
-				`[Reactive] Board 2 HR 0 written (${value}) -> Board 3 IR 0 updated`,
-			);
+		// DJ Confirmed Closed when DJ_FB + Arno bus (or MCP) present
+		if (s.djLatched && djFb) {
+			if (s.djWatchdogTimer) {
+				clearTimeout(s.djWatchdogTimer);
+				s.djWatchdogTimer = null;
+			}
+			if (arnoBus >= 300) {
+				s.djClosed = true;
+			}
+			if (blowersOk) {
+				s.q118Satisfied = true;
+				if (s.q118Timer) {
+					clearTimeout(s.q118Timer);
+					s.q118Timer = null;
+				}
+			} else if (!s.q118Satisfied && !s.q118Timer && !s.q118Tripped) {
+				// Q118 safety timer: if no blower feedback arrives within 4.5s, trip DJ
+				s.q118Timer = setTimeout(() => {
+					s.q118Timer = null;
+					const anyBlower =
+						cluster._getCoilBit(4) ||
+						cluster._getCoilBit(2) ||
+						cluster._getCoilBit(3);
+					if (!anyBlower && s.djLatched) {
+						s.q118Tripped = true;
+						s.djLatched = false;
+						s.djClosed = false;
+						cluster._setMpcsOutput(0, 0);
+						cluster._setMpcsOutput(28, 1);
+					}
+				}, 4500);
+			}
+		}
+
+		const djCoilOn =
+			s.djLatched &&
+			safetyHealthy &&
+			!s.djWatchdogTripped &&
+			!s.q118Tripped &&
+			!s.vcdPenaltyTripped;
+
+		// Starting Contactor C118 (O-01)
+		cluster._setMpcsOutput(1, bldjOn && !s.djClosed ? 1 : 0);
+
+		// DJ Coil (O-00) & Red LSDJ Lamp (O-28)
+		cluster._setMpcsOutput(0, djCoilOn ? 1 : 0);
+		if (djCoilOn) {
+			cluster._setMpcsOutput(28, 0);
+		} else if (cluster.feedbackDelayMs > 0) {
+			if (s.tc01DelayTimer) clearTimeout(s.tc01DelayTimer);
+			s.tc01DelayTimer = setTimeout(() => {
+				const stillCab =
+					Boolean(b1 && b1.holdingRegisters[0] >= 100) &&
+					cluster._getCoilBit(48) &&
+					cluster._getCoilBit(72) &&
+					hasCabRedundantMatch();
+				if (stillCab && !cluster.getDiscreteInput(1, DI_POS_TO_ADDR[1])) {
+					cluster._setMpcsOutput(28, 1);
+				}
+			}, cluster.feedbackDelayMs);
+		} else {
+			cluster._setMpcsOutput(28, 1);
+		}
+
+		// 3. Reverser Forward (O-10 J_FOR) & Line Contactors (O-26, O-27)
+		const jForOn =
+			djCoilOn && cluster._getCoilBit(27) && !cluster._getCoilBit(32);
+		cluster._setMpcsOutput(10, jForOn ? 1 : 0);
+
+		if (!djCoilOn || !cluster._getCoilBit(30) || !cluster._getCoilBit(31)) {
+			s.lineContactorsLatched = false;
+		} else if (jForOn && blvmtOn && cluster._getCoilBit(26)) {
+			s.lineContactorsLatched = true;
+		}
+		cluster._setMpcsOutput(26, s.lineContactorsLatched ? 1 : 0);
+		cluster._setMpcsOutput(27, s.lineContactorsLatched ? 1 : 0);
+
+		// 4. VCD Alertness Cycle (O-79 Warning & O-77 EM Valve, when Boards 9-10 exist)
+		if (cluster.boards.has(10)) {
+			if (djCoilOn && tmVoltage >= 50) {
+				if (vcdResetOn) {
+					s.vcdWarnActive = false;
+					cluster._setMpcsOutput(79, 0);
+					if (s.vcdWarnTimer) {
+						clearTimeout(s.vcdWarnTimer);
+						s.vcdWarnTimer = null;
+					}
+					if (s.vcdPenaltyTimer) {
+						clearTimeout(s.vcdPenaltyTimer);
+						s.vcdPenaltyTimer = null;
+					}
+				} else if (!s.vcdWarnActive && !s.vcdWarnTimer && !s.vcdPenaltyTripped) {
+					s.vcdWarnTimer = setTimeout(() => {
+						s.vcdWarnTimer = null;
+						s.vcdWarnActive = true;
+						cluster._setMpcsOutput(79, 1);
+						s.vcdPenaltyTimer = setTimeout(() => {
+							s.vcdPenaltyTimer = null;
+							if (s.vcdWarnActive) {
+								s.vcdPenaltyTripped = true;
+								s.djLatched = false;
+								s.djClosed = false;
+								cluster._setMpcsOutput(77, 1);
+								cluster._setMpcsOutput(0, 0);
+								cluster._setMpcsOutput(28, 1);
+							}
+						}, 4500);
+					}, 1500);
+				}
+			} else if (!s.vcdPenaltyTripped) {
+				s.vcdWarnActive = false;
+				cluster._setMpcsOutput(79, 0);
+				cluster._setMpcsOutput(77, 0);
+				if (s.vcdWarnTimer) {
+					clearTimeout(s.vcdWarnTimer);
+					s.vcdWarnTimer = null;
+				}
+				if (s.vcdPenaltyTimer) {
+					clearTimeout(s.vcdPenaltyTimer);
+					s.vcdPenaltyTimer = null;
+				}
+			}
+		}
+
+		// Legacy example: Board 2 HR 0 -> Board 3 IR 0
+		if (sourceBoardId === 2 && fc === 6 && address === 0 && cluster.boards.has(3)) {
+			cluster.getBoard(3).inputRegisters[0] = value;
 		}
 	};
 
@@ -297,6 +563,7 @@ class ModbusSimulatorCluster {
 	}
 
 	async stopAll() {
+		this._clearMpcsTimers();
 		console.log("Stopping all Modbus boards...");
 		const stopPromises = Array.from(this.boards.values()).map((board) =>
 			board.stop(),

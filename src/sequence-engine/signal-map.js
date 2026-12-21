@@ -75,17 +75,146 @@ const ANALOG_SIGNAL_ALIASES = {
 };
 
 /**
+ * Redundant Card 7 (I-96 to I-111) Input Pairs by Hardware Version.
+ * - V2: Medha MCS 657 V2 Annexure VI (e.g. I-54 QLM <-> I-105, I-48 BL <-> I-108)
+ * - V3: RDSO TC 119 Rev 1 Card 4 <-> Card 7 1:1 (e.g. I-54 QLM <-> I-102, I-48 BL2 <-> I-96)
+ */
+const REDUNDANT_INPUT_PAIRS = {
+	v2: {
+		"I-13": ["I-96"], // QVSI1/2 (Ferrule 042)
+		"I-21": ["I-97"], // QPH / HPH (078)
+		"I-22": ["I-98"], // QVSL1 / HVSL1 (079)
+		"I-25": ["I-99"], // QVSL2 / HVSL2 (080)
+		"I-49": ["I-100"], // QOA / QSIT (045)
+		"I-50": ["I-101"], // QOP1 (046)
+		"I-51": ["I-102"], // QOP2 (047)
+		"I-52": ["I-103"], // QRSI1 (048)
+		"I-53": ["I-104"], // QRSI2 (049)
+		"I-54": ["I-105"], // QLM (050)
+		"I-64": ["I-106"], // QLA (051)
+		"I-63": ["I-107"], // C118 N/C / QCON (059)
+		"I-48": ["I-108"], // BL (142)
+		"I-15": ["I-109"], // BLVMT (070)
+		"I-17": ["I-110"], // BLCP / BLCPD (074)
+		"I-65": ["I-111"], // QPDJ_FB (052)
+	},
+	v3: {
+		"I-48": ["I-96"], // BL2 (142)
+		"I-49": ["I-97"], // QOA / QSIT (045)
+		"I-50": ["I-98"], // QOP1 (046)
+		"I-51": ["I-99"], // QOP2 (047)
+		"I-52": ["I-100"], // QRSI1 (048)
+		"I-53": ["I-101"], // QRSI2 (049)
+		"I-54": ["I-102"], // QLM (050)
+		"I-55": ["I-103"], // QVSI1 / HVSI1 (042)
+		"I-56": ["I-104"], // QVSI2 / HVSI2 (043)
+		"I-57": ["I-105"], // QPH / HPH (078)
+		"I-58": ["I-106"], // QVSL1 / HVSL1 (079)
+		"I-59": ["I-107"], // QVSL2 / HVSL2 (080)
+		"I-60": ["I-108"], // DJ_NO1 (105)
+		"I-61": ["I-109"], // BLVMT (070)
+		"I-62": ["I-110"], // BLCPD (074)
+		"I-63": ["I-111"], // QCON / C118 N/C (059)
+	},
+};
+
+/**
+ * Version-specific semantic signal aliases for channels whose I-xx / O-xx pin
+ * moved between Medha MCS 657 V2 and RDSO TC 119 V3.
+ */
+const LOGICAL_SIGNAL_ALIASES = {
+	ZSMGR: { v2: "I-57", v3: "I-21" },
+	ZSMS: { v2: "I-58", v3: "I-22" },
+	RSI: { v2: "I-59", v3: "I-15" },
+	HMCS: { v2: "I-60", v3: "I-13" },
+	HMCS_QD: { v2: "I-62", v3: "I-44" },
+	QVSI1: { v2: "I-13", v3: "I-55" },
+	QVSI2: { v2: "I-14", v3: "I-56" },
+	BLVMT: { v2: "I-15", v3: "I-61" },
+	BLCPD: { v2: "I-17", v3: "I-62" },
+	DJ_FB: { v2: "I-35", v3: "I-60" },
+	BV: { v2: "I-55", v3: "I-35" },
+	C106_FB: { v2: "I-56", v3: "I-17" },
+	L1_L6_FB: { v2: "I-61", v3: "I-25" },
+	VCD_RESET: { v2: "I-126", v3: "I-88" },
+	L1_3: { v2: "O-26", v3: "O-02" },
+	L4_6: { v2: "O-27", v3: "O-03" },
+	CTF_BRK: { v2: "O-13", v3: "O-26" },
+	C145: { v2: "O-15", v3: "O-27" },
+	VE_DN: { v2: "O-16", v3: "O-09" },
+};
+
+function normalizeHardwareVersion(version) {
+	if (typeof version !== "string") return null;
+	const norm = version.trim().toLowerCase();
+	if (norm === "v2" || norm === "v3") return norm;
+	return null;
+}
+
+function assertHardwareVersion(version) {
+	const norm = normalizeHardwareVersion(version);
+	if (!norm) {
+		throw new Error(
+			`Hardware version ('v2' or 'v3') must be explicitly selected (got: ${JSON.stringify(version)})`,
+		);
+	}
+	return norm;
+}
+
+function getRedundantTwins(signalTag, hardwareVersion) {
+	const version = assertHardwareVersion(hardwareVersion);
+	const pairs = REDUNDANT_INPUT_PAIRS[version];
+	return pairs[signalTag] ? [...pairs[signalTag]] : [];
+}
+
+/**
+ * Bidirectional lookup returning full resolved partner objects for either a
+ * primary signal/guiId (e.g. "I-54" / "do-4-6") or its Card 7 twin (e.g. "I-105" / "do-7-9").
+ */
+function getRedundantPartners(signalOrGuiId, hardwareVersion) {
+	const version = assertHardwareVersion(hardwareVersion);
+	const resolved = resolveSignal(signalOrGuiId, version);
+	const tag = resolved.tag;
+	const pairs = REDUNDANT_INPUT_PAIRS[version];
+	const partnerTags = new Set();
+
+	if (pairs[tag]) {
+		for (const t of pairs[tag]) partnerTags.add(t);
+	}
+	for (const [primaryTag, twins] of Object.entries(pairs)) {
+		if (twins.includes(tag)) {
+			partnerTags.add(primaryTag);
+		}
+	}
+
+	return Array.from(partnerTags).map((pTag) => resolveSignal(pTag, version));
+}
+
+/**
  * Resolves a signal identifier to its hardware target.
  *
- * @param {string} signal - E.g. "I-00", "I-35", "O-00", "O-28", "BATTERY_VOLTAGE", or direct "do-1-0"
+ * @param {string} signal - E.g. "I-00", "I-35", "O-00", "ZSMGR", "BATTERY_VOLTAGE", or direct "do-1-0"
+ * @param {string} [hardwareVersion] - Required ('v2' | 'v3') when resolving version-dependent logical aliases
  * @returns {Object} Hardware mapping object
  */
-function resolveSignal(signal) {
+function resolveSignal(signal, hardwareVersion) {
 	if (!signal || typeof signal !== "string") {
 		throw new Error(`Invalid signal identifier: "${signal}"`);
 	}
 
 	const normalized = signal.trim().toUpperCase();
+
+	// Check version-specific logical signal aliases first
+	if (LOGICAL_SIGNAL_ALIASES[normalized]) {
+		const version = assertHardwareVersion(hardwareVersion);
+		const mappedTag = LOGICAL_SIGNAL_ALIASES[normalized][version];
+		const resolved = resolveSignal(mappedTag, version);
+		return {
+			...resolved,
+			alias: normalized,
+			hardwareVersion: version,
+		};
+	}
 
 	// Check analog aliases first
 	if (ANALOG_SIGNAL_ALIASES[normalized]) {
@@ -206,4 +335,10 @@ module.exports = {
 	ANALOG_SIGNAL_ALIASES,
 	DI_POS_TO_ADDR,
 	DI_ADDR_TO_POS,
+	REDUNDANT_INPUT_PAIRS,
+	LOGICAL_SIGNAL_ALIASES,
+	normalizeHardwareVersion,
+	assertHardwareVersion,
+	getRedundantTwins,
+	getRedundantPartners,
 };

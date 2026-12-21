@@ -11,6 +11,7 @@
  */
 
 const { TestbenchHarness, AbortError } = require("./harness");
+const { assertHardwareVersion } = require("./signal-map");
 const db = require("../db");
 const log = require("electron-log");
 
@@ -69,11 +70,17 @@ class SequenceRunner {
 			);
 		}
 
+		// Require explicit hardwareVersion ('v2' or 'v3') — never silently fall back
+		const hardwareVersion = assertHardwareVersion(runOptions.hardwareVersion);
+
 		this.state = "RUNNING";
 		this.currentSequence = sequenceDef;
 		this.abortController = { aborted: false };
 		const debugFreeze = !!runOptions.debugFreezeOnFailure;
-		const metadata = runOptions.metadata || {};
+		const metadata = {
+			...(runOptions.metadata || {}),
+			hardware_version: hardwareVersion.toUpperCase(),
+		};
 
 		// Notify main process to engage 100ms high-speed polling
 		this.onSequenceStateChange(true);
@@ -90,6 +97,7 @@ class SequenceRunner {
 			directWrite: this.directWrite,
 			getDeviceIp: this.getDeviceIp,
 			latestIndicatorState: this.latestIndicatorState,
+			hardwareVersion,
 			logger: (msg) => {
 				log.info(`[Sequence:${sequenceDef.id}] ${msg}`);
 				this.emitToRenderer("sequence:log", {
@@ -103,6 +111,9 @@ class SequenceRunner {
 			},
 		});
 		this.currentHarness = harness;
+		harness.log(
+			`Active Hardware Profile: MPCS ${hardwareVersion.toUpperCase()}`,
+		);
 
 		this.emitToRenderer("sequence:started", {
 			sequenceId: sequenceDef.id,

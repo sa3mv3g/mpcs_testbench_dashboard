@@ -8,7 +8,11 @@
  * - docs/CONTEXT.md (Locomotive/MPCS perspective)
  */
 
-const { resolveSignal } = require("./signal-map");
+const {
+	resolveSignal,
+	assertHardwareVersion,
+	getRedundantTwins,
+} = require("./signal-map");
 
 class AssertionError extends Error {
 	constructor(message, details = {}) {
@@ -42,6 +46,10 @@ class TestbenchHarness {
 		this.logger = options.logger || console.log;
 		this.isAborted = options.isAborted || (() => false);
 		this.onStepProgress = options.onStepProgress || (() => {});
+		this.hardwareVersion =
+			options.hardwareVersion !== undefined && options.hardwareVersion !== null
+				? assertHardwareVersion(options.hardwareVersion)
+				: null;
 
 		// Track all written signals during this sequence run for Safe Teardown
 		this.energizedSignals = new Map(); // signalTag -> { target, value }
@@ -66,7 +74,7 @@ class TestbenchHarness {
 	 */
 	async set(signalTag, value, comment = "", options = {}) {
 		if (!options?.ignoreAbort) this._checkAbort();
-		const target = resolveSignal(signalTag);
+		const target = resolveSignal(signalTag, this.hardwareVersion);
 		const numericVal =
 			typeof value === "boolean" ? (value ? 1 : 0) : Number(value);
 
@@ -103,14 +111,32 @@ class TestbenchHarness {
 
 		const elapsed = Date.now() - t0;
 		if (numericVal !== 0) {
-			this.energizedSignals.set(signalTag, { target, value: numericVal });
+			this.energizedSignals.set(target.tag, { target, value: numericVal });
 		} else {
-			this.energizedSignals.delete(signalTag);
+			this.energizedSignals.delete(target.tag);
 		}
 
 		this.log(
-			`SET ${signalTag} = ${numericVal} (${elapsed}ms)${comment ? ` [${comment}]` : ""}`,
+			`SET ${signalTag} (${target.tag}) = ${numericVal} (${elapsed}ms)${comment ? ` [${comment}]` : ""}`,
 		);
+
+		// Mirror to Card 7 redundant twin when hardwareVersion ('v2' | 'v3') is active
+		if (
+			this.hardwareVersion &&
+			options?.mirrorRedundant !== false &&
+			target.type === "stimulus"
+		) {
+			const twins = getRedundantTwins(target.tag, this.hardwareVersion);
+			for (const twinTag of twins) {
+				await this.set(
+					twinTag,
+					numericVal,
+					`RDT ${this.hardwareVersion.toUpperCase()} mirror of ${target.tag}`,
+					{ ...options, mirrorRedundant: false },
+				);
+			}
+		}
+
 		return { success: true, elapsed };
 	}
 
@@ -156,7 +182,7 @@ class TestbenchHarness {
 	 * @returns {number|null} Current value (1, 0, float, or null if unpolled)
 	 */
 	async read(signalTag) {
-		const target = resolveSignal(signalTag);
+		const target = resolveSignal(signalTag, this.hardwareVersion);
 		const cached = this.latestIndicatorState[target.guiId];
 		if (!cached) return null;
 		return cached.processValue;
@@ -182,7 +208,7 @@ class TestbenchHarness {
 					: 0
 				: Number(expectedValue);
 
-		const target = resolveSignal(signalTag);
+		const target = resolveSignal(signalTag, this.hardwareVersion);
 		const startTime = Date.now();
 
 		this.log(
@@ -270,6 +296,7 @@ class TestbenchHarness {
 		const tags = Array.from(this.energizedSignals.keys());
 
 		for (const tag of tags) {
+			if (!this.energizedSignals.has(tag)) continue;
 			try {
 				await this.set(tag, 0, "Safe Teardown", { ignoreAbort: true });
 			} catch (err) {
