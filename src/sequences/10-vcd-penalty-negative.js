@@ -3,7 +3,10 @@
  * Source: Step 9, docs/manuals/mpcs_test_simulation_en.md
  */
 
-const { applyPreBootPresets } = require("./common-presets");
+const {
+	prepareBeforeDjClose,
+	executeDjCloseHandshake,
+} = require("./common-presets");
 
 module.exports = {
 	id: "TC-10",
@@ -17,19 +20,8 @@ module.exports = {
 		{
 			name: "1. Baseline Preconditions: Locomotive Operating Under Load",
 			run: async (bench) => {
-				await applyPreBootPresets(bench);
-				await bench.set("BATTERY_VOLTAGE", 110);
-				await bench.set("I-48", 1);
-				await bench.set("I-72", 1);
-				await bench.set("I-05", 1);
-				await bench.set("I-63", 1);
-				await bench.set("OHE_CATENARY", 25);
-				await bench.set("AUX_WINDING", 380);
-				await bench.set("I-00", 1);
-				await bench.set("DJ_FB", 1);
-				await bench.set("I-71", 1);
-				await bench.set("I-18", 1);
-				await bench.set("ARNO_BUS", 380);
+				await prepareBeforeDjClose(bench);
+				await executeDjCloseHandshake(bench);
 				await bench.set("I-04", 1);
 				await bench.set("I-02", 1);
 				await bench.set("I-03", 1);

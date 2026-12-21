@@ -130,6 +130,14 @@ describe("Action Sequence Engine Test Suite", () => {
 			expect(resolveSignal("ZSMGR", "v3").tag).toBe("I-21");
 			expect(resolveSignal("DJ_FB", "v2").tag).toBe("I-35");
 			expect(resolveSignal("DJ_FB", "v3").tag).toBe("I-60");
+			expect(resolveSignal("HMCS_QD", "v2").tag).toBe("I-62");
+			expect(resolveSignal("HMCS_QD", "v3").tag).toBe("I-14");
+			expect(resolveSignal("QPH", "v2").tag).toBe("I-21");
+			expect(resolveSignal("QPH", "v3").tag).toBe("I-57");
+			expect(resolveSignal("QVSL1", "v2").tag).toBe("I-22");
+			expect(resolveSignal("QVSL1", "v3").tag).toBe("I-58");
+			expect(resolveSignal("QVSL2", "v2").tag).toBe("I-25");
+			expect(resolveSignal("QVSL2", "v3").tag).toBe("I-59");
 
 			// Bidirectional redundant partner lookup (supports GUI IDs & both directions)
 			expect(getRedundantPartners("do-4-6", "v2").map((p) => p.guiId)).toEqual([
@@ -536,7 +544,9 @@ describe("Action Sequence Engine Test Suite", () => {
 			});
 			await expect(
 				runner.start({ id: "TEST-NO-VER", name: "No Version", steps: [] }),
-			).rejects.toThrow("Hardware version ('v2' or 'v3') must be explicitly selected");
+			).rejects.toThrow(
+				"Hardware version ('v2' or 'v3') must be explicitly selected",
+			);
 		});
 
 		test("Runs TC-01 under both V2 and V3 and writes exact versioned ZSMGR & Card 7 coils", async () => {
@@ -547,8 +557,18 @@ describe("Action Sequence Engine Test Suite", () => {
 			const tc01 = registry.get("TC-01");
 
 			for (const [version, expectedZsmgr, expectedQlmRdt, expectedBlRdt] of [
-				["v2", { unitId: 4, address: 9 }, { unitId: 7, address: 9 }, { unitId: 7, address: 12 }],
-				["v3", { unitId: 2, address: 5 }, { unitId: 7, address: 6 }, { unitId: 7, address: 0 }],
+				[
+					"v2",
+					{ unitId: 4, address: 9 },
+					{ unitId: 7, address: 9 },
+					{ unitId: 7, address: 12 },
+				],
+				[
+					"v3",
+					{ unitId: 2, address: 5 },
+					{ unitId: 7, address: 6 },
+					{ unitId: 7, address: 0 },
+				],
 			]) {
 				const writes = [];
 				const mockCache = { "di-4-21": { processValue: 1 } }; // O-28 LSDJ active
@@ -630,7 +650,9 @@ describe("Action Sequence Engine Test Suite", () => {
 			const speedFactor = 10;
 			const dateSpy = jest
 				.spyOn(Date, "now")
-				.mockImplementation(() => baseReal + (origNow() - baseReal) * speedFactor);
+				.mockImplementation(
+					() => baseReal + (origNow() - baseReal) * speedFactor,
+				);
 			const fastSpy = jest
 				.spyOn(global, "setTimeout")
 				.mockImplementation((fn, ms, ...args) => {

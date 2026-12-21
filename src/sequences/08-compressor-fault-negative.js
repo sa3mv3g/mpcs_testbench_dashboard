@@ -3,7 +3,10 @@
  * Source: Critical Gap 2, docs/manuals/mpcs_test_simulation_en.md
  */
 
-const { applyPreBootPresets } = require("./common-presets");
+const {
+	prepareBeforeDjClose,
+	executeDjCloseHandshake,
+} = require("./common-presets");
 
 module.exports = {
 	id: "TC-08",
@@ -15,49 +18,24 @@ module.exports = {
 	estimatedDurationMs: 8000,
 	steps: [
 		{
-			name: "1. Baseline Preconditions: Panto & HV Ready",
+			name: "1. Baseline Preconditions: Before DJ-Close State",
 			run: async (bench) => {
-				await applyPreBootPresets(bench);
-				await bench.set("BATTERY_VOLTAGE", 110);
-				await bench.set("I-48", 1);
-				await bench.set("I-72", 1);
-				await bench.set("I-05", 1);
-				await bench.set("I-63", 1);
-				await bench.set("OHE_CATENARY", 25);
-				await bench.set("AUX_WINDING", 380);
-				await bench.set("I-00", 1);
+				await prepareBeforeDjClose(bench);
 				await bench.wait(500);
 			},
 		},
 		{
-			name: "2. Command DJ Closing via BP1DJ Pulse",
-			run: async (bench) => {
-				await bench.pulse("I-01", 1, 2000, "BP1DJ Close Pulse");
-			},
-		},
-		{
-			name: "3. Verify DJ Breaker Coil Energized",
-			run: async (bench) => {
-				await bench.expect("O-00", 1, {
-					within: 2000,
-					desc: "O-00 (DJ Coil) energized",
-				});
-			},
-		},
-		{
-			name: "4. Inject DJ Feedback (I-35) but DELIBERATELY WITHHOLD I-18 (MCP)",
+			name: "2. Close DJ (DJ_FB=1, I-63=0->1) while DELIBERATELY WITHHOLDING I-18 (MCP)",
 			run: async (bench) => {
 				bench.log(
-					"--- FAULT INJECTION: Providing I-35 DJ feedback but omitting I-18 compressor feedback ---",
+					"--- FAULT INJECTION: Executing DJ close handshake while omitting I-18 compressor feedback ---",
 				);
-				await bench.set("DJ_FB", 1, "DJ Auxiliary Feedback Healthy");
-				await bench.set("I-71", 1, "CHBA Healthy");
-				await bench.set("ARNO_BUS", 380);
+				await executeDjCloseHandshake(bench, { withholdMcp: true });
 				// I-18 remains 0!
 			},
 		},
 		{
-			name: "5. Verify MPCS Detects MCP Failure & Initiates Alarm",
+			name: "3. Verify MPCS Detects MCP Failure & Initiates Alarm",
 			run: async (bench) => {
 				// With I-18 absent, MPCS must log MCP Fail and prevent stable running or trigger trip
 				bench.log(

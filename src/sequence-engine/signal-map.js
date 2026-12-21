@@ -127,9 +127,12 @@ const LOGICAL_SIGNAL_ALIASES = {
 	ZSMS: { v2: "I-58", v3: "I-22" },
 	RSI: { v2: "I-59", v3: "I-15" },
 	HMCS: { v2: "I-60", v3: "I-13" },
-	HMCS_QD: { v2: "I-62", v3: "I-44" },
+	HMCS_QD: { v2: "I-62", v3: "I-14" },
 	QVSI1: { v2: "I-13", v3: "I-55" },
 	QVSI2: { v2: "I-14", v3: "I-56" },
+	QPH: { v2: "I-21", v3: "I-57" },
+	QVSL1: { v2: "I-22", v3: "I-58" },
+	QVSL2: { v2: "I-25", v3: "I-59" },
 	BLVMT: { v2: "I-15", v3: "I-61" },
 	BLCPD: { v2: "I-17", v3: "I-62" },
 	DJ_FB: { v2: "I-35", v3: "I-60" },
@@ -150,8 +153,28 @@ const LOGICAL_SIGNAL_ALIASES = {
  * V3 currently mirrors V2 until V3-specific defaults are defined.
  */
 const MANUAL_DEFAULT_HIGH_SIGNALS = {
-	v2: ["I-19", "I-28", "I-31", "I-48", "I-57", "I-63", "I-80", "I-107", "I-108"],
-	v3: ["I-19", "I-28", "I-31", "I-48", "I-57", "I-63", "I-80", "I-107", "I-108"],
+	v2: [
+		"I-19",
+		"I-28",
+		"I-31",
+		"I-48",
+		"I-57",
+		"I-63",
+		"I-80",
+		"I-107",
+		"I-108",
+	],
+	v3: [
+		"I-19",
+		"I-28",
+		"I-31",
+		"I-48",
+		"I-57",
+		"I-63",
+		"I-80",
+		"I-107",
+		"I-108",
+	],
 };
 
 function normalizeHardwareVersion(version) {

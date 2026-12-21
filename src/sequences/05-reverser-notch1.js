@@ -3,7 +3,10 @@
  * Source: Steps 7, 8, docs/manuals/mpcs_test_simulation_en.md
  */
 
-const { applyPreBootPresets } = require("./common-presets");
+const {
+	prepareBeforeDjClose,
+	executeDjCloseHandshake,
+} = require("./common-presets");
 
 module.exports = {
 	id: "TC-05",
@@ -17,19 +20,8 @@ module.exports = {
 		{
 			name: "1. Baseline Preconditions: DJ Sustained & Auxiliaries Running",
 			run: async (bench) => {
-				await applyPreBootPresets(bench);
-				await bench.set("BATTERY_VOLTAGE", 110);
-				await bench.set("I-48", 1);
-				await bench.set("I-72", 1);
-				await bench.set("I-05", 1);
-				await bench.set("I-63", 1);
-				await bench.set("OHE_CATENARY", 25);
-				await bench.set("AUX_WINDING", 380);
-				await bench.set("I-00", 1);
-				await bench.set("DJ_FB", 1);
-				await bench.set("I-71", 1);
-				await bench.set("I-18", 1);
-				await bench.set("ARNO_BUS", 380);
+				await prepareBeforeDjClose(bench);
+				await executeDjCloseHandshake(bench);
 				await bench.set("I-04", 1);
 				await bench.set("I-02", 1);
 				await bench.set("I-03", 1);
@@ -98,7 +90,12 @@ module.exports = {
 				// Immediate feedback within 1.0s of line contactors:
 				// Tap changer moved off Notch 0 (I-19 drops Low), pulse I-24 (0.4s), and confirm contactors (L1_L6_FB High)
 				await bench.set("I-19", 0, "I-19 (GR-0): Tap changer left Notch 0");
-				await bench.pulse("I-24", 1, 400, "I-24 (ASMGR ON): Notch-1 progression pulse");
+				await bench.pulse(
+					"I-24",
+					1,
+					400,
+					"I-24 (ASMGR ON): Notch-1 progression pulse",
+				);
 				await bench.set(
 					"L1_L6_FB",
 					1,

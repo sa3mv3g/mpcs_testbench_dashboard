@@ -206,6 +206,7 @@ class ModbusSimulatorCluster {
 		this.expectedRedundantVersion = null; // Optional 'v2' | 'v3' strict redundant check
 		this._mpcsState = {
 			djLatched: false,
+			c118ClosedConfirmed: false,
 			djClosed: false,
 			djWatchdogTripped: false,
 			q118Tripped: false,
@@ -306,12 +307,15 @@ class ModbusSimulatorCluster {
 			cluster._getCoilBit(53) &&
 			cluster._getCoilBit(54) &&
 			cluster._getCoilBit(64) &&
-			cluster._getCoilBit(63) &&
+			cluster._getCoilBit(65) &&
 			cluster._getCoilBit(45) &&
-			cluster._getCoilBit(85) &&
+			!cluster._getCoilBit(85) &&
 			hasSafetyRedundantMatch();
 
 		const djFb = isV3 ? cluster._getCoilBit(60) : cluster._getCoilBit(35);
+		const c106Fb = isV3 ? cluster._getCoilBit(17) : cluster._getCoilBit(56);
+		const bvOn = isV3 ? cluster._getCoilBit(35) : cluster._getCoilBit(55);
+		const c118NcClosed = cluster._getCoilBit(63);
 		const blvmtOn = isV3 ? cluster._getCoilBit(61) : cluster._getCoilBit(15);
 		const vcdResetOn = isV3
 			? cluster._getCoilBit(88)
@@ -329,6 +333,7 @@ class ModbusSimulatorCluster {
 		if (!cabActive) {
 			cluster._clearMpcsTimers();
 			s.djLatched = false;
+			s.c118ClosedConfirmed = false;
 			s.djClosed = false;
 			s.djWatchdogTripped = false;
 			s.q118Tripped = false;
@@ -342,13 +347,23 @@ class ModbusSimulatorCluster {
 			return;
 		}
 
-		// 1. Pantograph Electrovalve (O-02 VEPT1)
-		const pantoCmd = cluster._getCoilBit(5) || cluster._getCoilBit(6);
+		// 1. Pantograph Electrovalve (O-02 VEPT1) — requires BV=0 (not earthed)
+		const pantoCmd =
+			(cluster._getCoilBit(5) || cluster._getCoilBit(6)) && !bvOn;
 		cluster._setMpcsOutput(2, pantoCmd ? 1 : 0);
+
+		const grAtZero =
+			cluster._getCoilBit(16) &&
+			cluster._getCoilBit(19) &&
+			cluster._getCoilBit(20) &&
+			cluster._getCoilBit(24);
+		const blowerContactorsOpen =
+			!cluster._getCoilBit(23) && !c106Fb && !cluster._getCoilBit(66);
 
 		// 2. Safety Fault Trip (e.g. QLM I-54 dropped to 0 in TS-00 Step 10)
 		if (!safetyHealthy) {
 			s.djLatched = false;
+			s.c118ClosedConfirmed = false;
 			s.djClosed = false;
 			s.lineContactorsLatched = false;
 			if (s.djWatchdogTimer) {
@@ -360,55 +375,49 @@ class ModbusSimulatorCluster {
 				s.q118Timer = null;
 			}
 		} else {
-			// Reset fault trip latches if BP1DJ is newly pressed
+			// Reset fault trip latches if BLRDJ (I-01) is newly pressed
 			if (sourceBoardId === 1 && fc === 5 && address === 1 && value === 1) {
 				s.djWatchdogTripped = false;
 				s.q118Tripped = false;
 				s.vcdPenaltyTripped = false;
 			}
 
-			// DJ Closing Command via BP1DJ (I-01) while BLDJ (I-00) is ON
+			// DJ Closing Command via BLRDJ (I-01) while BLDJ (I-00), Panto, GR-0, and C118 N/C (I-63=1) are ready
 			if (
 				bldjOn &&
 				bprdjOn &&
+				pantoCmd &&
+				grAtZero &&
+				blowerContactorsOpen &&
 				!s.djWatchdogTripped &&
 				!s.q118Tripped &&
 				!s.vcdPenaltyTripped
 			) {
-				if (!s.djLatched) {
+				if (!s.djLatched && c118NcClosed) {
 					s.djLatched = true;
+					s.c118ClosedConfirmed = false;
 					if (s.djWatchdogTimer) clearTimeout(s.djWatchdogTimer);
 					s.djWatchdogTimer = setTimeout(() => {
 						s.djWatchdogTimer = null;
 						const curDjFb = isV3
 							? cluster._getCoilBit(60)
 							: cluster._getCoilBit(35);
-						if (!curDjFb && s.djLatched) {
+						if ((!curDjFb || !s.c118ClosedConfirmed) && s.djLatched) {
 							s.djWatchdogTripped = true;
 							s.djLatched = false;
+							s.c118ClosedConfirmed = false;
 							s.djClosed = false;
 							cluster._setMpcsOutput(0, 0);
+							cluster._setMpcsOutput(1, 0);
 							cluster._setMpcsOutput(28, 1);
 						}
-					}, 3000);
+					}, 2500);
 				}
-			}
-
-			// Support sequences that start with DJ already closed (e.g. TC-04, TC-05, TC-06, TC-10)
-			if (
-				bldjOn &&
-				djFb &&
-				cluster._getCoilBit(18) &&
-				arnoBus >= 300 &&
-				!s.djWatchdogTripped &&
-				!s.q118Tripped &&
-				!s.vcdPenaltyTripped
-			) {
-				s.djLatched = true;
 			}
 
 			if (!bldjOn) {
 				s.djLatched = false;
+				s.c118ClosedConfirmed = false;
 				s.djClosed = false;
 				if (s.djWatchdogTimer) {
 					clearTimeout(s.djWatchdogTimer);
@@ -421,8 +430,13 @@ class ModbusSimulatorCluster {
 			}
 		}
 
-		// DJ Confirmed Closed when DJ_FB + Arno bus (or MCP) present
-		if (s.djLatched && djFb) {
+		// Track C118 closing confirmation: I-63 (C118 N/C) opens (-> 0) while O-01 is energized
+		if (s.djLatched && !s.djClosed && !c118NcClosed) {
+			s.c118ClosedConfirmed = true;
+		}
+
+		// DJ Confirmed Closed when DJ_FB=1 AND C118 N/C opened (I-63=0) + Arno bus >= 300V
+		if (s.djLatched && djFb && s.c118ClosedConfirmed) {
 			if (s.djWatchdogTimer) {
 				clearTimeout(s.djWatchdogTimer);
 				s.djWatchdogTimer = null;
@@ -447,8 +461,10 @@ class ModbusSimulatorCluster {
 					if (!anyBlower && s.djLatched) {
 						s.q118Tripped = true;
 						s.djLatched = false;
+						s.c118ClosedConfirmed = false;
 						s.djClosed = false;
 						cluster._setMpcsOutput(0, 0);
+						cluster._setMpcsOutput(1, 0);
 						cluster._setMpcsOutput(28, 1);
 					}
 				}, 4500);
@@ -462,8 +478,8 @@ class ModbusSimulatorCluster {
 			!s.q118Tripped &&
 			!s.vcdPenaltyTripped;
 
-		// Starting Contactor C118 (O-01)
-		cluster._setMpcsOutput(1, bldjOn && !s.djClosed ? 1 : 0);
+		// Starting Contactor C118 (O-01) energizes together with DJ closing coil until Arno confirms up to speed
+		cluster._setMpcsOutput(1, djCoilOn && !s.djClosed ? 1 : 0);
 
 		// DJ Coil (O-00) & Red LSDJ Lamp (O-28)
 		cluster._setMpcsOutput(0, djCoilOn ? 1 : 0);
@@ -512,7 +528,11 @@ class ModbusSimulatorCluster {
 						clearTimeout(s.vcdPenaltyTimer);
 						s.vcdPenaltyTimer = null;
 					}
-				} else if (!s.vcdWarnActive && !s.vcdWarnTimer && !s.vcdPenaltyTripped) {
+				} else if (
+					!s.vcdWarnActive &&
+					!s.vcdWarnTimer &&
+					!s.vcdPenaltyTripped
+				) {
 					s.vcdWarnTimer = setTimeout(() => {
 						s.vcdWarnTimer = null;
 						s.vcdWarnActive = true;
@@ -546,7 +566,12 @@ class ModbusSimulatorCluster {
 		}
 
 		// Legacy example: Board 2 HR 0 -> Board 3 IR 0
-		if (sourceBoardId === 2 && fc === 6 && address === 0 && cluster.boards.has(3)) {
+		if (
+			sourceBoardId === 2 &&
+			fc === 6 &&
+			address === 0 &&
+			cluster.boards.has(3)
+		) {
 			cluster.getBoard(3).inputRegisters[0] = value;
 		}
 	};

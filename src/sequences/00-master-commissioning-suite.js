@@ -52,39 +52,46 @@ module.exports = {
 			},
 		},
 		{
-			name: "Step 3: Arno Converter Starting Phase (BLDJ)",
+			name: "Step 3: Arm DJ Control Circuit (BLDJ)",
 			run: async (bench) => {
-				await bench.set("I-00", 1, "BLDJ Switch ON");
-				await bench.expect("O-01", 1, {
-					within: 2000,
-					desc: "O-01 (C118) starting contactor energized",
-				});
-				await bench.wait(1000);
+				await bench.set("I-00", 1, "BLDJ Switch ON (DJ closing circuit armed)");
+				await bench.wait(500);
 			},
 		},
 		{
-			name: "Step 4: DJ Closing Command (BP1DJ Pulse)",
+			name: "Step 4: DJ Closing Command (BLRDJ) & Coil Verification",
 			run: async (bench) => {
-				await bench.pulse("I-01", 1, 2000, "BP1DJ Close Pulse (2.0s)");
+				// Assert I-01 non-blocking so DJ_FB & I-63 feedback arrive well within the 2.0s window
+				await bench.set("I-01", 1, "BLRDJ Closing Command asserted");
 				await bench.expect("O-00", 1, {
 					within: 2000,
 					desc: "O-00 (DJ Coil) energized",
 				});
+				await bench.expect("O-01", 1, {
+					within: 2000,
+					desc: "O-01 (C118) starting contactor energized",
+				});
 			},
 		},
 		{
-			name: "Step 5: Critical DJ & Compressor Feedback Synchronization (< 4.0s)",
+			name: "Step 5: Critical DJ & C118 Feedback Synchronization (< 2.0s)",
 			run: async (bench) => {
-				// Inject feedbacks within the critical 5.6-second closing window:
+				// Within 2.0s window: DJ closed (DJ_FB=1) & C118 closed (I-63 N/C opens -> 0)
 				await bench.set(
 					"DJ_FB",
 					1,
-					"DJ_FB: Breaker auxiliary contact closed (<1.0s)",
+					"DJ_FB (I-35 V2 / I-60 V3): Breaker auxiliary contact closed (<2.0s)",
 				);
+				await bench.set(
+					"I-63",
+					0,
+					"I-63 (C118 N/C): Opened while C118 starting contactor is closed (<2.0s)",
+				);
+				await bench.set("I-01", 0, "BLRDJ Closing Command released");
 				await bench.set(
 					"I-71",
 					1,
-					"I-71 (CHBA): Auxiliary battery charger healthy (<5.6s)",
+					"I-71 (CHBA): Auxiliary battery charger healthy",
 				);
 				await bench.set(
 					"I-18",
@@ -96,11 +103,16 @@ module.exports = {
 					380,
 					"Arno Converter 3-Phase Bus = 380 V AC",
 				);
-				// MPCS confirms DJ closed: de-energizes C118 starting contactor and extinguishes LSDJ lamp
+				// MPCS confirms DJ closed: de-energizes C118 starting contactor -> I-63 N/C returns to 1 -> LSDJ OFF
 				await bench.expect("O-01", 0, {
 					within: 3000,
 					desc: "O-01 (C118) de-energized",
 				});
+				await bench.set(
+					"I-63",
+					1,
+					"I-63 (C118 N/C): Returned HIGH after C118 opened",
+				);
 				await bench.expect("O-28", 0, {
 					within: 3000,
 					desc: "O-28 (LSDJ) extinguished (DJ Closed)",
@@ -180,7 +192,12 @@ module.exports = {
 				});
 				// Immediate feedback within 1.0s + 0.4s ASMGR notch progression pulse:
 				await bench.set("I-19", 0, "I-19 (GR-0): Tap changer left Notch 0");
-				await bench.pulse("I-24", 1, 400, "I-24 (ASMGR ON): Notch-1 progression pulse");
+				await bench.pulse(
+					"I-24",
+					1,
+					400,
+					"I-24 (ASMGR ON): Notch-1 progression pulse",
+				);
 				await bench.set(
 					"L1_L6_FB",
 					1,

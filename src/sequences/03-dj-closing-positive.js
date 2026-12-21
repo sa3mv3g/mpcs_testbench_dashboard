@@ -1,6 +1,6 @@
 /**
  * TC-03: Arno Converter Starting & DJ Circuit Breaker Closing (Positive)
- * Source: Steps 3, 4, 5, docs/manuals/mpcs_test_simulation_en.md
+ * Source: CAMTECH §13.0 (O0/O4 & O1) & On-Floor V2 Technician Procedure
  */
 
 const { applyPreBootPresets } = require("./common-presets");
@@ -11,67 +11,62 @@ module.exports = {
 	type: "positive",
 	category: "Operational Sequences",
 	description:
-		"Engages BLDJ starting contactor (C118), commands DJ closing via BP1DJ, and provides synchronous DJ/compressor feedback within the 4.0s watchdog window.",
-	estimatedDurationMs: 8000,
+		"Arms BLDJ, asserts BLRDJ (I-01) to energize DJ (O-00) & C118 (O-01), delivers DJ_FB=1 & I-63=0 within the 2.0s closing window, then verifies C118 release and LSDJ extinguished.",
+	estimatedDurationMs: 7000,
 	steps: [
 		{
-			name: "1. Baseline Preconditions: Panto & HV Established",
+			name: "1. Baseline Preconditions: Cab Active, Panto UP & HV Established",
 			run: async (bench) => {
 				await applyPreBootPresets(bench);
-				await bench.set("BATTERY_VOLTAGE", 110);
-				await bench.set("I-48", 1);
-				await bench.set("I-72", 1);
-				await bench.set("I-05", 1, "Panto UP");
-				await bench.set("I-63", 1, "QCON FB");
-				await bench.set("OHE_CATENARY", 25);
-				await bench.set("AUX_WINDING", 380);
+				await bench.set("BATTERY_VOLTAGE", 110, "Battery = 110V DC");
+				await bench.set("I-48", 1, "BL Key = High");
+				await bench.set("I-72", 1, "BL1 (Cab-1) = High");
+				await bench.set("I-05", 1, "ZPT1_2: Pantograph 1 UP");
+				await bench.set("OHE_CATENARY", 25, "OHE Catenary = 25 kV AC");
+				await bench.set("AUX_WINDING", 380, "Aux Winding = 380 V AC");
 				await bench.wait(500);
 			},
 		},
 		{
-			name: "2. Command Arno Starting Phase via BLDJ",
+			name: "2. Arm DJ Control Circuit via BLDJ (Before DJ-Close State)",
 			run: async (bench) => {
 				await bench.set("I-00", 1, "BLDJ Switch ON");
 			},
 		},
 		{
-			name: "3. Verify Starting Contactor Output (C118 / BLSI)",
+			name: "3. Assert BLRDJ (I-01) & Verify DJ (O-00) + C118 (O-01) Energize",
 			run: async (bench) => {
-				await bench.expect("O-01", 1, {
-					within: 2000,
-					desc: "O-01 (C118) starting contactor energized",
-				});
-			},
-		},
-		{
-			name: "4. Pulse BP1DJ Pushbutton for 2.0 Seconds",
-			run: async (bench) => {
-				// Pulse BP1DJ (I-01) High for 2.0s
-				await bench.pulse("I-01", 1, 2000, "BP1DJ Closing Command");
-			},
-		},
-		{
-			name: "5. Verify DJ Breaker Closing Coil Energized",
-			run: async (bench) => {
+				// Non-blocking assert so closing feedbacks arrive well within the 2.0s window
+				await bench.set("I-01", 1, "BLRDJ Closing Command asserted");
 				await bench.expect("O-00", 1, {
 					within: 2000,
 					desc: "O-00 (DJ Coil) energized",
 				});
+				await bench.expect("O-01", 1, {
+					within: 2000,
+					desc: "O-01 (C118 Starting Contactor) energized",
+				});
 			},
 		},
 		{
-			name: "6. Inject Synchronous DJ, CHBA & Compressor Feedback (< 5.6s)",
+			name: "4. Inject DJ_FB=1 & C118 N/C=0 (< 2.0s), Release BLRDJ & Bring Up Arno",
 			run: async (bench) => {
-				// Feedbacks must arrive before the 5.6s watchdog timer expires
+				// Within 2.0s of DJ/C118 coil pickup: DJ closes (I-35/I-60=1) and C118 N/C opens (I-63=0)
 				await bench.set(
 					"DJ_FB",
 					1,
-					"DJ_FB: Main breaker auxiliary contact closed (<1.0s)",
+					"DJ_FB (I-35 V2 / I-60 V3): Main breaker auxiliary contact closed (<2.0s)",
 				);
+				await bench.set(
+					"I-63",
+					0,
+					"I-63 (C118 N/C): Opened while C118 starting contactor is closed (<2.0s)",
+				);
+				await bench.set("I-01", 0, "BLRDJ Closing Command released");
 				await bench.set(
 					"I-71",
 					1,
-					"I-71 (CHBA): Auxiliary battery charger healthy (<5.6s)",
+					"I-71 (CHBA): Auxiliary battery charger healthy",
 				);
 				await bench.set(
 					"I-18",
@@ -86,13 +81,19 @@ module.exports = {
 			},
 		},
 		{
-			name: "7. Verify C118 De-energized & Red LSDJ Extinguished",
+			name: "5. Verify C118 De-energized, Restore I-63=1 & Verify Red LSDJ Extinguished",
 			run: async (bench) => {
-				// MPCS automatically de-energizes starting contactor O-01 and turns OFF red LSDJ lamp O-28
+				// MPCS automatically de-energizes starting contactor O-01 once Arno reaches speed
 				await bench.expect("O-01", 0, {
 					within: 3000,
 					desc: "O-01 (C118) de-energized (Arno accelerated)",
 				});
+				// C118 physically opens -> its N/C auxiliary contact I-63 returns HIGH
+				await bench.set(
+					"I-63",
+					1,
+					"I-63 (C118 N/C): Returned HIGH after C118 starting contactor opened",
+				);
 				await bench.expect("O-28", 0, {
 					within: 3000,
 					desc: "O-28 (LSDJ) extinguished (DJ Closed & Sustained)",

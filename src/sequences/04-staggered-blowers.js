@@ -3,7 +3,10 @@
  * Source: Step 6, docs/manuals/mpcs_test_simulation_en.md
  */
 
-const { applyPreBootPresets } = require("./common-presets");
+const {
+	prepareBeforeDjClose,
+	executeDjCloseHandshake,
+} = require("./common-presets");
 
 module.exports = {
 	id: "TC-04",
@@ -17,20 +20,8 @@ module.exports = {
 		{
 			name: "1. Baseline Preconditions: DJ Closed & Arno Running",
 			run: async (bench) => {
-				await applyPreBootPresets(bench);
-				await bench.set("BATTERY_VOLTAGE", 110);
-				await bench.set("I-48", 1);
-				await bench.set("I-72", 1);
-				await bench.set("I-05", 1);
-				await bench.set("I-63", 1);
-				await bench.set("OHE_CATENARY", 25);
-				await bench.set("AUX_WINDING", 380);
-				await bench.set("I-00", 1);
-				await bench.set("DJ_FB", 1, "DJ Closed");
-				await bench.set("I-71", 1, "CHBA Healthy");
-				await bench.set("I-18", 1, "MCP Running");
-				await bench.set("ARNO_BUS", 380);
-				await bench.wait(500);
+				await prepareBeforeDjClose(bench);
+				await executeDjCloseHandshake(bench);
 			},
 		},
 		{

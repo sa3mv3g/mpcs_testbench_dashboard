@@ -1,18 +1,29 @@
 /**
- * Common Locomotive Baseline Presets
+ * Common Locomotive Baseline Presets & Layered Stage Helpers
  *
- * Implements the 21 digital input presets defined in Sheet 1 / Section 3.1
- * of docs/manuals/mpcs_test_simulation_en.md.
+ * Conforms to:
+ * - CAMTECH/E/10-11/MPC-Loco/1.0 (§13.0 Output-to-Input Logic, pp. 23-26)
+ * - Medha MCS 657 Operation Manual IM-58 (V2, Annexure VI)
+ * - RDSO/2012/EL/TC/0119 Rev 1 (V3)
+ * - On-floor Medha MCS 657 V2 bench verification
  */
 
 async function applyPreBootPresets(bench) {
-	bench.log("Applying 21 Pre-Boot Static Presets...");
+	bench.log("Applying Pre-Boot Static Presets (Cold Standstill Baseline)...");
 
-	// 1. Locomotive Mode Selection
-	await bench.set("I-80", 1, "Loco Selection 1: Active Mode");
-	await bench.set("I-81", 0, "Loco Selection 2: Standard Mode");
-	await bench.set("I-82", 0, "Loco Selection 3: Rotary Converter Logic");
-	await bench.set("I-83", 0, "Loco Selection 4: DBR Logic");
+	// 1. Locomotive Mode Selection (WAG-5 + ARNO + Roof-Mounted DBR per TC 119 Part III §2.0)
+	await bench.set("I-80", 1, "Loco Selection 1: WAG-5 (I-80=1, I-81=0)");
+	await bench.set("I-81", 0, "Loco Selection 2: WAG-5 (I-80=1, I-81=0)");
+	await bench.set(
+		"I-82",
+		0,
+		"Loco Selection 3: ARNO Rotary Converter (0=Arno, 1=SIV)",
+	);
+	await bench.set(
+		"I-83",
+		0,
+		"Loco Selection 4: Roof-Mounted DBR (0=Roof, 1=Vertical)",
+	);
 
 	// 2. Pneumatic Pressure Governors (Healthy air pressures)
 	await bench.set(
@@ -23,21 +34,25 @@ async function applyPreBootPresets(bench) {
 	await bench.set(
 		"I-65",
 		1,
-		"QPDJ FB: DJ Air Reservoir Pressure Healthy (>4.5 kg/cm²)",
+		"QPDJ_FB: DJ Air Reservoir Pressure Healthy (>4.5 kg/cm²)",
 	);
 	await bench.set("I-45", 1, "RGEB: Brake Pipe Pressure Charged (5.0 kg/cm²)");
 
-	// 3. Tap Changer (Graduator) Physical Interlocks (Medha Chart Step 1: I-16, I-19, I-20, I-24 = ON)
-	await bench.set("I-16", 1, "GR-0: Tap Changer home position 1");
+	// 3. Tap Changer (Graduator) Physical Interlocks at Notch 0 (CAMTECH §13.0 O0/O4)
+	await bench.set("I-16", 1, "ASMGR (BN): Tap Changer NOT between notches");
 	await bench.set("I-19", 1, "GR-0: Tap Changer at physical Notch 0 (Neutral)");
 	await bench.set(
 		"I-20",
 		1,
-		"GR-0_31: Tap Changer mechanism physically locked on notch",
+		"GR-0_31: Tap Changer within valid mechanical range (0-31)",
 	);
-	await bench.set("I-24", 1, "ASMGR ON: Tap Changer motor contactor status active");
+	await bench.set(
+		"I-24",
+		1,
+		"ASMGR (ON): Tap Changer cam seated solidly on notch",
+	);
 
-	// 4. Protective Safety Relays (Fail-safe normally closed contacts & Safety inputs)
+	// 4. Protective Safety Relays (Fail-safe N/C healthy = 1; Emergency trip = 0)
 	await bench.set(
 		"I-49",
 		1,
@@ -48,29 +63,69 @@ async function applyPreBootPresets(bench) {
 	await bench.set("I-52", 1, "QRSI1: Silicon Rectifier 1 Protection Healthy");
 	await bench.set("I-53", 1, "QRSI2: Silicon Rectifier 2 Protection Healthy");
 	await bench.set("I-54", 1, "QLM: Primary Transformer HV Overcurrent Healthy");
-	await bench.set("I-64", 1, "QLA FB: Auxiliary Winding Overcurrent Healthy");
-	await bench.set("I-63", 1, "C118 N/C: Starting contactor interlock healthy");
-	await bench.set("I-85", 1, "ES_DJ: Emergency Switch DJ Trip healthy");
+	await bench.set(
+		"I-64",
+		1,
+		"QLA_FB: Auxiliary Winding Overcurrent Healthy (ARNO mode)",
+	);
+	await bench.set(
+		"I-63",
+		1,
+		"C118 N/C / QCON: Starting contactor OPEN before DJ close (N/C closed)",
+	);
+	await bench.set(
+		"I-85",
+		0,
+		"ES_DJ / BPEMS: Emergency DJ Trip switch not pressed",
+	);
 
-	// Essential Rule #1: Keep Blower Feedbacks and BV at 0V Before DJ Close
-	await bench.set("I-23", 0, "C105_FB: Blower 1 feedback 0V before DJ close");
-	await bench.set("C106_FB", 0, "C106_FB: Blower 2 feedback 0V before DJ close");
-	await bench.set("I-66", 0, "C107_FB: Blower 3 feedback 0V before DJ close");
-	await bench.set("BV", 0, "BV: Brake Cylinder Pressure switch OFF before DJ close");
+	// 5. Pre-DJ De-Energized Contactor Feedbacks & Earthing Interlock (MUST be 0 before DJ close)
+	await bench.set(
+		"I-23",
+		0,
+		"C105_FB: TM Blower 1 contactor OPEN before DJ close",
+	);
+	await bench.set(
+		"C106_FB",
+		0,
+		"C106_FB: TM Blower 2 contactor OPEN before DJ close",
+	);
+	await bench.set(
+		"I-66",
+		0,
+		"C107_FB: Oil Cooler contactor OPEN before DJ close",
+	);
+	await bench.set(
+		"BV",
+		0,
+		"BV: Earthing / Roof Key-Box Interlock (HOM) OFF (loco not earthed)",
+	);
+	await bench.set(
+		"DJ_FB",
+		0,
+		"DJ_FB: Main breaker auxiliary contact OPEN before DJ close",
+	);
+	await bench.set(
+		"I-18",
+		0,
+		"C101_3FB: Compressor contactor OPEN before DJ close",
+	);
+	await bench.set("I-68", 0, "C145 N/O: Dynamic braking contactor OPEN");
+	await bench.set("L1_L6_FB", 0, "L1-L6 FB: Line contactors OPEN at Notch 0");
 
-	// 5. Equipment Isolating Cut-Out Switches (All normal '1' position)
+	// 6. Equipment Isolating Cut-Out Switches & Direct Aux Flow Relays (Normal '1')
 	await bench.set("HMCS", 1, "HMCS 1,2: Traction Motor Cutout Normal");
 	await bench.set(
 		"HMCS_QD",
 		1,
 		"HMCS & QD: Wheel Slip Differential Circuit Normal",
 	);
-	await bench.set("I-07", 1, "HVMT1_1: TM Blower 1 Switch Normal");
-	await bench.set("I-09", 1, "HVMT2_1: TM Blower 2 Switch Normal");
+	await bench.set("I-07", 1, "HVMT1_1: TM Blower 1 Switch Normal (Pos 1)");
+	await bench.set("I-09", 1, "HVMT2_1: TM Blower 2 Switch Normal (Pos 1)");
 	await bench.set(
 		"I-11",
 		1,
-		"HVRH_1: Dynamic Brake Resistor Blower Switch Normal",
+		"HVRH_1: Oil Cooler / DBR Blower Switch Normal (Pos 1)",
 	);
 	await bench.set(
 		"QVSI1",
@@ -82,15 +137,149 @@ async function applyPreBootPresets(bench) {
 		1,
 		"QVSI2 / HVSI2: Silicon Rectifier 2 Airflow Normal",
 	);
+	await bench.set(
+		"QPH",
+		1,
+		"QPH / HPH: Transformer Oil Pump Flow Relay Normal",
+	);
+	await bench.set(
+		"QVSL1",
+		1,
+		"QVSL1 / HVSL1: Smoothing Reactor Blower 1 Airflow Normal",
+	);
+	await bench.set(
+		"QVSL2",
+		1,
+		"QVSL2 / HVSL2: Smoothing Reactor Blower 2 Airflow Normal",
+	);
 
-	// 6. Graduator & Traction Pre-Arming Interlocks
-	await bench.set("ZSMGR", 1, "ZSMGR: Tap Changer selector switch in Normal position");
-	await bench.set("I-31", 1, "CTF_RUN: Changeover drum pre-armed in Traction position");
-	await bench.set("I-32", 0, "MPJ_REV: Reverse direction kept OFF for Forward mode");
+	// 7. Graduator, Reverser & CTF Mechanical Resting Positions (Standstill / Master Controller at 0)
+	await bench.set(
+		"ZSMGR",
+		1,
+		"ZSMGR: Tap Changer selector switch in Normal position",
+	);
+	await bench.set(
+		"ZSMS",
+		1,
+		"ZSMS: Master controller selector switch in Normal (MP)",
+	);
+	await bench.set(
+		"I-28",
+		1,
+		"J1, J2 (FOR): Reverser drums physically seated in Forward (checked at BL ON)",
+	);
+	await bench.set("I-36", 0, "J1, J2 (REV): Reverse drum interlock OFF");
+	await bench.set(
+		"I-31",
+		1,
+		"CTF (RUN): Changeover drums physically seated in Traction position",
+	);
+	await bench.set("I-33", 0, "CTF (BRK): Braking drum interlock OFF");
+	await bench.set(
+		"I-30",
+		0,
+		"MP (+,N,-) R: Master Controller at physical Zero at pre-boot",
+	);
+	await bench.set(
+		"I-27",
+		0,
+		"MPJ (FOR): Forward handle at Neutral at pre-boot",
+	);
+	await bench.set(
+		"I-32",
+		0,
+		"MPJ (REV): Reverse handle at Neutral at pre-boot",
+	);
 
-	bench.log("All baseline presets successfully asserted.");
+	bench.log("All pre-boot baseline presets successfully asserted.");
+}
+
+/**
+ * Brings the testbench up to the "Before DJ-Close" state:
+ * Cold Pre-Boot + Cab-1 Active (BL, BL1, 110V) + Pantograph Raised (ZPT1_2, 25kV, 380V) + BLDJ Armed (I-00=1).
+ */
+async function prepareBeforeDjClose(bench) {
+	await applyPreBootPresets(bench);
+	await bench.set("BATTERY_VOLTAGE", 110, "Battery = 110V DC");
+	await bench.set("I-48", 1, "BL Key = High");
+	await bench.set("I-72", 1, "BL1 (Cab-1) = High");
+	await bench.set("I-05", 1, "ZPT1_2: Pantograph 1 Raised");
+	await bench.set("OHE_CATENARY", 25, "OHE Catenary = 25 kV AC");
+	await bench.set(
+		"AUX_WINDING",
+		380,
+		"Auxiliary Transformer Winding = 380 V AC",
+	);
+	await bench.set("I-00", 1, "BLDJ: DJ Control Switch Armed");
+}
+
+/**
+ * Executes the real hardware DJ-closing handshake (CAMTECH §13.0 & V2 Floor Procedure):
+ * 1. Assert I-01 (BLRDJ) = 1 (non-blocking so feedback stays well within the 2.0s window)
+ * 2. Verify O-00 (DJ Coil) = 1 and O-01 (C118) = 1
+ * 3. Immediately set DJ_FB = 1 (I-35 V2 / I-60 V3) and I-63 = 0 (C118 N/C opened)
+ * 4. Release I-01 = 0, assert CHBA (I-71), optional MCP (I-18), and ARNO_BUS = 380V
+ * 5. Verify O-01 (C118) de-energizes (0), restore I-63 = 1 (C118 N/C closed), verify O-28 (LSDJ) = 0
+ *
+ * @param {object} bench
+ * @param {object} [options]
+ * @param {boolean} [options.withholdMcp=false] - Omit I-18 (for TC-08 negative test)
+ */
+async function executeDjCloseHandshake(bench, options = {}) {
+	const { withholdMcp = false } = options;
+
+	await bench.set("I-01", 1, "BLRDJ: DJ Closing Command asserted");
+	await bench.expect("O-00", 1, {
+		within: 2000,
+		desc: "O-00 (DJ Coil) energized",
+	});
+	await bench.expect("O-01", 1, {
+		within: 2000,
+		desc: "O-01 (C118 Starting Contactor) energized",
+	});
+
+	// Within 2.0s window: DJ closed (DJ_FB=1) & C118 closed (I-63 N/C opens -> 0)
+	await bench.set(
+		"DJ_FB",
+		1,
+		"DJ_FB (I-35 V2 / I-60 V3): Main breaker auxiliary contact closed (<2.0s)",
+	);
+	await bench.set(
+		"I-63",
+		0,
+		"I-63 (C118 N/C): Opened while C118 starting contactor is closed (<2.0s)",
+	);
+	await bench.set("I-01", 0, "BLRDJ: Closing pushbutton released");
+
+	await bench.set("I-71", 1, "I-71 (CHBA): Auxiliary battery charger healthy");
+	if (!withholdMcp) {
+		await bench.set(
+			"I-18",
+			1,
+			"I-18 (C101_3FB): Main compressor contactor closed",
+		);
+	}
+	await bench.set("ARNO_BUS", 380, "Arno Converter 3-Phase Bus = 380 V AC");
+
+	// Once Arno reaches speed, MPCS de-energizes O-01 (C118) -> C118 opens -> I-63 N/C returns to 1
+	await bench.expect("O-01", 0, {
+		within: 3000,
+		desc: "O-01 (C118) de-energized after Arno acceleration",
+	});
+	await bench.set(
+		"I-63",
+		1,
+		"I-63 (C118 N/C): Returned HIGH after C118 starting contactor opened",
+	);
+	await bench.expect("O-28", 0, {
+		within: 3000,
+		desc: "O-28 (LSDJ) extinguished (DJ Closed & Sustained)",
+	});
 }
 
 module.exports = {
 	applyPreBootPresets,
+	prepareBeforeDjClose,
+	executeDjCloseHandshake,
 };
