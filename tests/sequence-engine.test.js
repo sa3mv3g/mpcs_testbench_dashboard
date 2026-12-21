@@ -14,6 +14,8 @@ const {
 	resolveSignal,
 	getRedundantTwins,
 	getRedundantPartners,
+	getManualDefaultHighSignals,
+	getManualDefaultHighGuiIds,
 	REDUNDANT_INPUT_PAIRS,
 } = require("../src/sequence-engine/signal-map");
 const { SequenceRegistry } = require("../src/sequence-engine/registry");
@@ -142,6 +144,41 @@ describe("Action Sequence Engine Test Suite", () => {
 			expect(getRedundantPartners("do-7-6", "v3").map((p) => p.guiId)).toEqual([
 				"do-4-6",
 			]);
+		});
+
+		test("Manual Dashboard default HIGH signals resolve cleanly for V2 and V3 and reject missing version", () => {
+			const expectedSignals = [
+				"I-19",
+				"I-28",
+				"I-31",
+				"I-48",
+				"I-57",
+				"I-63",
+				"I-80",
+				"I-107",
+				"I-108",
+			];
+			const expectedGuiIds = [
+				"do-2-3",
+				"do-2-12",
+				"do-2-15",
+				"do-4-0",
+				"do-4-9",
+				"do-4-15",
+				"do-6-0",
+				"do-7-11",
+				"do-7-12",
+			];
+			expect(getManualDefaultHighSignals("v2")).toEqual(expectedSignals);
+			expect(getManualDefaultHighSignals("v3")).toEqual(expectedSignals);
+			expect(getManualDefaultHighGuiIds("v2")).toEqual(expectedGuiIds);
+			expect(getManualDefaultHighGuiIds("v3")).toEqual(expectedGuiIds);
+			expect(() => getManualDefaultHighGuiIds(undefined)).toThrow(
+				/Hardware version/,
+			);
+			expect(() => getManualDefaultHighSignals("v99")).toThrow(
+				/Hardware version/,
+			);
 		});
 	});
 

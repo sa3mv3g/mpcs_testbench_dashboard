@@ -532,12 +532,22 @@ for (let i = 1; i <= 8; i++) {
 		ALL_OUTPUT_GUI_IDS.push(`do-${i}-${j}`);
 	}
 }
-ALL_OUTPUT_GUI_IDS.push("ao-1-0", "ao-1-3", "ao-1-6", "ao-1-9");
+ALL_OUTPUT_GUI_IDS.push(
+	"ao-1-0",
+	"ao-2-0",
+	"ao-3-0",
+	"ao-4-0",
+	"ao-1-3",
+	"ao-1-6",
+	"ao-1-9",
+);
 
-function resetAllDesiredStates() {
+function resetAllDesiredStates(overrides = {}) {
 	return new Promise((resolve, reject) => {
 		if (!db)
 			return resolve({ success: false, error: "Database not initialized" });
+		const safeOverrides =
+			overrides && typeof overrides === "object" ? overrides : {};
 		db.serialize(() => {
 			db.run("BEGIN TRANSACTION");
 			const stmt = db.prepare(
@@ -545,7 +555,10 @@ function resetAllDesiredStates() {
                  ON CONFLICT(guiId) DO UPDATE SET value=excluded.value`,
 			);
 			for (const guiId of ALL_OUTPUT_GUI_IDS) {
-				stmt.run(guiId, 0);
+				const val = Object.prototype.hasOwnProperty.call(safeOverrides, guiId)
+					? Number(safeOverrides[guiId])
+					: 0;
+				stmt.run(guiId, val);
 			}
 			stmt.finalize((err) => {
 				if (err) {
@@ -564,8 +577,11 @@ function resetAllDesiredStates() {
 						);
 						resolve({ success: false, error: commitErr.message });
 					} else {
+						const nonZeroCount = Object.values(safeOverrides).filter(
+							(v) => Number(v) !== 0,
+						).length;
 						log.info(
-							`resetAllDesiredStates successfully upserted 0 for ${ALL_OUTPUT_GUI_IDS.length} outputs.`,
+							`resetAllDesiredStates successfully upserted ${ALL_OUTPUT_GUI_IDS.length} outputs (${nonZeroCount} non-zero).`,
 						);
 						resolve({ success: true });
 					}
@@ -873,6 +889,7 @@ module.exports = {
 	getDesiredStates,
 	setDesiredState,
 	resetAllDesiredStates,
+	ALL_OUTPUT_GUI_IDS,
 	getTestMetadata,
 	saveTestMetadata,
 	createRecordingSession,

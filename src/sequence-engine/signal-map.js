@@ -144,6 +144,16 @@ const LOGICAL_SIGNAL_ALIASES = {
 	VE_DN: { v2: "O-16", v3: "O-09" },
 };
 
+/**
+ * Manual Dashboard "Reset to Default" HIGH (1) digital input signals per MPCS hardware version.
+ * All other digital and analog outputs are reset to 0.
+ * V3 currently mirrors V2 until V3-specific defaults are defined.
+ */
+const MANUAL_DEFAULT_HIGH_SIGNALS = {
+	v2: ["I-19", "I-28", "I-31", "I-48", "I-57", "I-63", "I-80", "I-107", "I-108"],
+	v3: ["I-19", "I-28", "I-31", "I-48", "I-57", "I-63", "I-80", "I-107", "I-108"],
+};
+
 function normalizeHardwareVersion(version) {
 	if (typeof version !== "string") return null;
 	const norm = version.trim().toLowerCase();
@@ -188,6 +198,18 @@ function getRedundantPartners(signalOrGuiId, hardwareVersion) {
 	}
 
 	return Array.from(partnerTags).map((pTag) => resolveSignal(pTag, version));
+}
+
+function getManualDefaultHighSignals(hardwareVersion) {
+	const version = assertHardwareVersion(hardwareVersion);
+	return [...MANUAL_DEFAULT_HIGH_SIGNALS[version]];
+}
+
+function getManualDefaultHighGuiIds(hardwareVersion) {
+	const version = assertHardwareVersion(hardwareVersion);
+	return MANUAL_DEFAULT_HIGH_SIGNALS[version].map(
+		(tag) => resolveSignal(tag, version).guiId,
+	);
 }
 
 /**
@@ -337,8 +359,11 @@ module.exports = {
 	DI_ADDR_TO_POS,
 	REDUNDANT_INPUT_PAIRS,
 	LOGICAL_SIGNAL_ALIASES,
+	MANUAL_DEFAULT_HIGH_SIGNALS,
 	normalizeHardwareVersion,
 	assertHardwareVersion,
 	getRedundantTwins,
 	getRedundantPartners,
+	getManualDefaultHighSignals,
+	getManualDefaultHighGuiIds,
 };

@@ -31,6 +31,8 @@ const { SequenceRunner } = require("./sequence-engine/runner");
 const {
 	assertHardwareVersion,
 	getRedundantPartners,
+	getManualDefaultHighSignals,
+	getManualDefaultHighGuiIds,
 } = require("./sequence-engine/signal-map");
 const {
 	generateSequenceCertificateWorkbook,
@@ -1268,15 +1270,66 @@ ipcMain.handle("db:resetAllDesiredStates", async (event) => {
 	const res = await db.resetAllDesiredStates();
 	if (res.success) {
 		const now = Date.now();
-		const guiIds = Object.keys(outputStateCache);
+		const guiIds = new Set([
+			...db.ALL_OUTPUT_GUI_IDS,
+			...Object.keys(outputStateCache),
+		]);
 		for (const guiId of guiIds) {
+			if (!outputStateCache[guiId]) {
+				outputStateCache[guiId] = {};
+			}
 			outputStateCache[guiId].setpoint = 0;
 			outputStateCache[guiId].confirmationState = "PENDING";
-			outputStateCache[guiId].pendingUntil = now + CONFIRMATION_GRACE_MS;
+			outputStateCache[guiId].pendingUntil = now - 1;
+			outputStateCache[guiId].consecutiveFails = 0;
 		}
 		log.info(
-			`[IPC] resetAllDesiredStates: set ${guiIds.length} outputs to 0 and marked as PENDING.`,
+			`[IPC] resetAllDesiredStates: set ${guiIds.size} outputs to 0 and marked as PENDING.`,
 		);
+	}
+	return res;
+});
+
+ipcMain.handle("db:resetManualDefaults", async (event, hardwareVersion) => {
+	let version;
+	try {
+		version = assertHardwareVersion(hardwareVersion);
+	} catch (err) {
+		return { success: false, error: err.message };
+	}
+
+	const highSignals = getManualDefaultHighSignals(version);
+	const highGuiIds = getManualDefaultHighGuiIds(version);
+	const overrides = {};
+	for (const guiId of highGuiIds) {
+		overrides[guiId] = 1;
+	}
+
+	const res = await db.resetAllDesiredStates(overrides);
+	if (res.success) {
+		const now = Date.now();
+		const guiIds = new Set([
+			...db.ALL_OUTPUT_GUI_IDS,
+			...Object.keys(outputStateCache),
+		]);
+		for (const guiId of guiIds) {
+			if (!outputStateCache[guiId]) {
+				outputStateCache[guiId] = {};
+			}
+			outputStateCache[guiId].setpoint = overrides[guiId] || 0;
+			outputStateCache[guiId].confirmationState = "PENDING";
+			outputStateCache[guiId].pendingUntil = now - 1;
+			outputStateCache[guiId].consecutiveFails = 0;
+		}
+		log.info(
+			`[IPC] resetManualDefaults (${version.toUpperCase()}): set ${highGuiIds.length} outputs to HIGH (${highSignals.join(", ")}) and remaining outputs to 0.`,
+		);
+		return {
+			success: true,
+			hardwareVersion: version,
+			highSignals,
+			highGuiIds,
+		};
 	}
 	return res;
 });

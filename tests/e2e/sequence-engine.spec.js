@@ -619,4 +619,80 @@ test.describe("Sequence Engine E2E Tests", () => {
 			).toBe(false);
 		});
 	}
+
+	test("Manual Dashboard Reset to Default sets the 9 required signals HIGH and all others to 0 on V2 and V3", async () => {
+		const expectedHighGuiIds = new Set([
+			"do-2-3", // I-19
+			"do-2-12", // I-28
+			"do-2-15", // I-31
+			"do-4-0", // I-48
+			"do-4-9", // I-57
+			"do-4-15", // I-63
+			"do-6-0", // I-80
+			"do-7-11", // I-107
+			"do-7-12", // I-108
+		]);
+
+		await window.locator("#tab-manual-v2").click();
+
+		for (const versionBtn of ["#btn-label-v2", "#btn-label-v3"]) {
+			await window.locator(versionBtn).click();
+
+			// Energize a non-default coil (I-00 / do-1-0) so we verify Reset clears it back to 0
+			await window.evaluate(() => {
+				const sw = document.getElementById("do-1-0");
+				sw.setValue(1, false);
+				sw.dispatchEvent(new Event("change"));
+			});
+			await waitFor(() => simulatorCluster.getCoil(1, 0) === true, 5000);
+
+			// Click Reset to Default (confirm() dialog is auto-accepted by beforeAll listener)
+			await window.locator("#btn-reset-desired").click();
+
+			// Verify UI switch states immediately match the 9 HIGH defaults and 119 LOW outputs
+			await waitFor(async () => {
+				const mismatches = await window.evaluate((highIds) => {
+					const highSet = new Set(highIds);
+					const bad = [];
+					for (const sw of document.querySelectorAll(".v2-do-switch")) {
+						const expected = highSet.has(sw.id) ? 1 : 0;
+						if (Number(sw.value) !== expected) {
+							bad.push({ id: sw.id, actual: sw.value, expected });
+						}
+					}
+					return bad;
+				}, Array.from(expectedHighGuiIds));
+				return mismatches.length === 0;
+			}, 5000);
+
+			// Verify all 128 coils across the 8 Modbus simulator boards match exact defaults
+			await waitFor(() => {
+				for (let boardId = 1; boardId <= NUM_BOARDS; boardId++) {
+					for (let addr = 0; addr < 16; addr++) {
+						const guiId = `do-${boardId}-${addr}`;
+						const expected = expectedHighGuiIds.has(guiId);
+						if (simulatorCluster.getCoil(boardId, addr) !== expected) {
+							return false;
+						}
+					}
+				}
+				return true;
+			}, 8000);
+
+			// Spot-check the 9 HIGH coils and the cleared non-default coil explicitly
+			expect(simulatorCluster.getCoil(1, 0)).toBe(false); // I-00 cleared
+			expect(simulatorCluster.getCoil(2, 3)).toBe(true); // I-19
+			expect(simulatorCluster.getCoil(2, 12)).toBe(true); // I-28
+			expect(simulatorCluster.getCoil(2, 15)).toBe(true); // I-31
+			expect(simulatorCluster.getCoil(4, 0)).toBe(true); // I-48
+			expect(simulatorCluster.getCoil(4, 9)).toBe(true); // I-57
+			expect(simulatorCluster.getCoil(4, 15)).toBe(true); // I-63
+			expect(simulatorCluster.getCoil(6, 0)).toBe(true); // I-80
+			expect(simulatorCluster.getCoil(7, 11)).toBe(true); // I-107
+			expect(simulatorCluster.getCoil(7, 12)).toBe(true); // I-108
+		}
+
+		// Return desired states to all-0 after test
+		await window.evaluate(() => window.api.resetAllDesiredStates());
+	});
 });

@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld("api", {
 	setDesiredState: (guiId, value) =>
 		ipcRenderer.invoke("db:setDesiredState", { guiId, value }),
 	resetAllDesiredStates: () => ipcRenderer.invoke("db:resetAllDesiredStates"),
+	resetManualDefaults: (hardwareVersion) =>
+		ipcRenderer.invoke("db:resetManualDefaults", hardwareVersion),
 
 	modbusPreemptWrite: (signal_id, value) =>
 		ipcRenderer.invoke("modbus:preemptWrite", { signal_id, value }),

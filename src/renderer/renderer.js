@@ -988,14 +988,33 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const btnResetDesired = document.getElementById("btn-reset-desired");
 	if (btnResetDesired) {
 		btnResetDesired.addEventListener("click", async () => {
-			if (confirm("Reset all manual controls to default (0/Off)?")) {
-				await window.api.resetAllDesiredStates();
+			const activeVersion = getActiveManualHardwareVersion();
+			if (!activeVersion) {
+				window.showStatus(
+					"Select V2 or V3 hardware version before resetting to default.",
+					true,
+				);
+				return;
+			}
+			if (
+				confirm(
+					`Reset Manual Dashboard to ${activeVersion.toUpperCase()} default state?`,
+				)
+			) {
+				const res = await window.api.resetManualDefaults(activeVersion);
+				if (!res || !res.success) {
+					window.showStatus(
+						`Reset to Default failed: ${res?.error || "Unknown error"}`,
+						true,
+					);
+					return;
+				}
+				const highSet = new Set(res.highGuiIds || []);
 
-				// Zero-out the UI elements immediately and set all feedback dots to PENDING.
+				// Update the UI elements immediately to match defaults and set feedback dots to PENDING.
 				for (const sw of document.querySelectorAll(".v2-do-switch")) {
-					await new Promise((resolve) => setTimeout(resolve, 10));
-					if (typeof sw.setValue === "function") sw.setValue(0, false);
-					else sw.value = 0;
+					const targetVal = highSet.has(sw.id) ? 1 : 0;
+					setSwitchElementValue(sw, targetVal);
 					const feedbackDot = document.getElementById(
 						sw.id.replace("do-", "do-fb-"),
 					);
@@ -1019,7 +1038,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				});
 
 				window.showStatus(
-					"All states reset to default. Hardware will de-energize on the next polling tick.",
+					`Reset to ${activeVersion.toUpperCase()} default (${(res.highSignals || []).join(", ")} = HIGH, rest = 0). Hardware will sync on the next polling tick.`,
 				);
 			}
 		});
