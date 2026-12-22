@@ -639,21 +639,88 @@ test.describe("Sequence Engine E2E Tests", () => {
 
 		await window.locator("#tab-manual-v2").click();
 
+		// Capture baseline geometry and DOM invariants of the 1 EN (en_amp-1) widget before reset
+		const enBefore = await window.evaluate(() => {
+			const matches = document.querySelectorAll('[id="en_amp-1"]');
+			const sw = document.getElementById("en_amp-1");
+			const widget = sw ? sw.closest(".v2-widget") : null;
+			const rect = sw ? sw.getBoundingClientRect() : null;
+			const widgetRect = widget ? widget.getBoundingClientRect() : null;
+			return {
+				duplicateCount: matches.length,
+				tagName: sw ? sw.tagName : null,
+				className: sw ? sw.className : null,
+				rect: rect
+					? {
+							x: rect.x,
+							y: rect.y,
+							width: rect.width,
+							height: rect.height,
+						}
+					: null,
+				widgetHeight: widgetRect ? widgetRect.height : null,
+				hasFeedbackDot: Boolean(document.getElementById("en_amp-fb-1")),
+			};
+		});
+		expect(enBefore.duplicateCount).toBe(1);
+		expect(enBefore.hasFeedbackDot).toBe(true);
+
 		for (const versionBtn of ["#btn-label-v2", "#btn-label-v3"]) {
 			await window.locator(versionBtn).click();
 
-			// Energize a non-default coil (I-00 / do-1-0) so we verify Reset clears it back to 0
+			// Energize a non-default coil (I-00 / do-1-0) AND 1 EN (en_amp-1, Coil 32) so we verify Reset clears both back to 0
 			await window.evaluate(() => {
 				const sw = document.getElementById("do-1-0");
 				sw.setValue(1, false);
 				sw.dispatchEvent(new Event("change"));
+				const enSw = document.getElementById("en_amp-1");
+				enSw.setValue(1, false);
+				enSw.dispatchEvent(new Event("change"));
 			});
-			await waitFor(() => simulatorCluster.getCoil(1, 0) === true, 5000);
+			await waitFor(
+				() =>
+					simulatorCluster.getCoil(1, 0) === true &&
+					simulatorCluster.getCoil(1, 32) === true,
+				5000,
+			);
 
 			// Click Reset to Default (confirm() dialog is auto-accepted by beforeAll listener)
 			await window.locator("#btn-reset-desired").click();
 
-			// Verify UI switch states immediately match the 9 HIGH defaults and 119 LOW outputs
+			// Verify 1 EN (en_amp-1) did not lose its switch class, did not jump/collapse, and reset to 0 (OFF)
+			await waitFor(async () => {
+				const enAfter = await window.evaluate(() => {
+					const sw = document.getElementById("en_amp-1");
+					const widget = sw ? sw.closest(".v2-widget") : null;
+					const rect = sw ? sw.getBoundingClientRect() : null;
+					const widgetRect = widget ? widget.getBoundingClientRect() : null;
+					return {
+						className: sw ? sw.className : null,
+						value: sw ? Number(sw.value) : null,
+						rect: rect
+							? {
+									x: rect.x,
+									y: rect.y,
+									width: rect.width,
+									height: rect.height,
+								}
+							: null,
+						widgetHeight: widgetRect ? widgetRect.height : null,
+					};
+				});
+				return (
+					enAfter.className === "v2-do-switch" &&
+					enAfter.value === 0 &&
+					enAfter.rect &&
+					Math.abs(enAfter.rect.width - 64) <= 1 &&
+					Math.abs(enAfter.rect.height - 64) <= 1 &&
+					Math.abs(enAfter.rect.x - enBefore.rect.x) <= 2 &&
+					Math.abs(enAfter.rect.y - enBefore.rect.y) <= 2 &&
+					Math.abs(enAfter.widgetHeight - enBefore.widgetHeight) <= 2
+				);
+			}, 5000);
+
+			// Verify UI switch states immediately match the 9 HIGH defaults and 119 LOW outputs + en_amp-1 LOW
 			await waitFor(async () => {
 				const mismatches = await window.evaluate((highIds) => {
 					const highSet = new Set(highIds);
@@ -669,8 +736,9 @@ test.describe("Sequence Engine E2E Tests", () => {
 				return mismatches.length === 0;
 			}, 5000);
 
-			// Verify all 128 coils across the 8 Modbus simulator boards match exact defaults
+			// Verify all 128 coils across the 8 Modbus simulator boards + Coil 32 (en_amp-1) match exact defaults
 			await waitFor(() => {
+				if (simulatorCluster.getCoil(1, 32) !== false) return false;
 				for (let boardId = 1; boardId <= NUM_BOARDS; boardId++) {
 					for (let addr = 0; addr < 16; addr++) {
 						const guiId = `do-${boardId}-${addr}`;
@@ -683,8 +751,9 @@ test.describe("Sequence Engine E2E Tests", () => {
 				return true;
 			}, 8000);
 
-			// Spot-check the 9 HIGH coils and the cleared non-default coil explicitly
+			// Spot-check the 9 HIGH coils and the cleared non-default coils explicitly
 			expect(simulatorCluster.getCoil(1, 0)).toBe(false); // I-00 cleared
+			expect(simulatorCluster.getCoil(1, 32)).toBe(false); // 1 EN cleared
 			expect(simulatorCluster.getCoil(2, 3)).toBe(true); // I-19
 			expect(simulatorCluster.getCoil(2, 12)).toBe(true); // I-28
 			expect(simulatorCluster.getCoil(2, 15)).toBe(true); // I-31

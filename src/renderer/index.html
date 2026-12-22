@@ -131,8 +131,9 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      width: 86px;
-      padding: 5px 3px;
+      width: 104px;
+      box-sizing: border-box;
+      padding: 5px 4px;
       background: #f8f8f8;
       border: 1px solid #ddd;
       border-radius: 5px;
@@ -150,13 +151,14 @@
     }
     .v2-widget-label {
       font-size: 10px;
+      line-height: 1.25;
       color: #555;
       margin-bottom: 4px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      width: 100%;
+      white-space: normal;
+      overflow-wrap: break-word;
+      word-break: break-word;
       text-align: center;
-      max-width: 84px;
     }
     .v2-widget-label b {
       font-size: 11px;
@@ -232,7 +234,8 @@
 
     /* Analog output knob widget */
     .v2-ao-widget {
-      width: 80px;
+      width: 104px;
+      min-width: 104px;
     }
 
     /* Analog output readout (webaudio-param) */

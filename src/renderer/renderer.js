@@ -382,19 +382,30 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	// --- Global State Polling Listener (Manual Dashboard v2) ---
+	const getFeedbackDotId = (guiId) => {
+		if (!guiId) return "";
+		if (guiId.startsWith("do-")) return guiId.replace(/^do-/, "do-fb-");
+		if (guiId.startsWith("ao-")) return guiId.replace(/^ao-/, "ao-fb-");
+		if (guiId.startsWith("en_amp-"))
+			return guiId.replace(/^en_amp-/, "en_amp-fb-");
+		return `${guiId}-fb`;
+	};
+
 	if (window.api.onStateUpdate) {
 		window.api.onStateUpdate((updates) => {
 			updates.forEach(({ guiId, processValue, confirmationState }) => {
 				const el = document.getElementById(guiId);
 				if (!el) return;
 
-				const feedbackDot = document.getElementById(
-					guiId.replace("do-", "do-fb-").replace("ao-", "ao-fb-"),
-				);
+				const feedbackDot = document.getElementById(getFeedbackDotId(guiId));
 
-				if (guiId.startsWith("do-") || guiId.startsWith("ao-")) {
+				if (
+					guiId.startsWith("do-") ||
+					guiId.startsWith("ao-") ||
+					guiId.startsWith("en_amp-")
+				) {
 					// Update feedback dot for output controls
-					if (feedbackDot) {
+					if (feedbackDot && feedbackDot !== el) {
 						feedbackDot.className = "v2-feedback-dot"; // Reset classes
 						feedbackDot.title = `State: ${confirmationState}`;
 						if (confirmationState === "PENDING") {
@@ -660,7 +671,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 			.querySelectorAll(".v2-do-switch, .v2-ao-slider")
 			.forEach((control) => {
 				const guiId = control.id;
-				const fbId = guiId.replace("do-", "do-fb-").replace("ao-", "ao-fb-");
+				const fbId = getFeedbackDotId(guiId);
+				if (!fbId || fbId === guiId) return;
 
 				const dot = document.createElement("div");
 				dot.id = fbId;
@@ -683,7 +695,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const el = document.getElementById(guiId);
 			if (!el) continue;
 
-			if (guiId.startsWith("do-")) {
+			if (guiId.startsWith("do-") || guiId.startsWith("en_amp-")) {
 				// webaudio-switch: set .value (0 or 1)
 				if (typeof el.setValue === "function") el.setValue(val ? 1 : 0, false);
 				else el.value = val ? 1 : 0;
@@ -1110,12 +1122,31 @@ document.addEventListener("DOMContentLoaded", async () => {
 				for (const sw of document.querySelectorAll(".v2-do-switch")) {
 					const targetVal = highSet.has(sw.id) ? 1 : 0;
 					setSwitchElementValue(sw, targetVal);
-					const feedbackDot = document.getElementById(
-						sw.id.replace("do-", "do-fb-"),
-					);
-					if (feedbackDot) {
+					const feedbackDot = document.getElementById(getFeedbackDotId(sw.id));
+					if (feedbackDot && feedbackDot !== sw) {
 						feedbackDot.className = "v2-feedback-dot pending";
 						feedbackDot.title = "State: PENDING";
+					}
+					// Auxiliary control coils (e.g. en_amp-1, Coil 32) are outside the static
+					// 0..23 coil polling block, so push their reset directly when connected.
+					if (sw.id.startsWith("en_amp-")) {
+						const dev = parseInt(sw.dataset.dev, 10);
+						const addr = parseInt(sw.dataset.addr, 10);
+						const targetDev = await getDeviceTarget(dev);
+						if (targetDev && !Number.isNaN(addr)) {
+							const writeRes = await window.api.directWrite({
+								ip: targetDev.ip,
+								port: targetDev.port,
+								fc: "writeCoil",
+								address: addr,
+								value: !!targetVal,
+								unitId: dev,
+							});
+							if (writeRes && writeRes.success && feedbackDot && feedbackDot !== sw) {
+								feedbackDot.className = "v2-feedback-dot";
+								feedbackDot.title = "State: SYNCED";
+							}
+						}
 					}
 				}
 				document.querySelectorAll(".v2-ao-slider").forEach((slider) => {
@@ -1124,9 +1155,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 					else slider.value = 0;
 					slider.dispatchEvent(new Event("input"));
 					const feedbackDot = document.getElementById(
-						slider.id.replace("ao-", "ao-fb-"),
+						getFeedbackDotId(slider.id),
 					);
-					if (feedbackDot) {
+					if (feedbackDot && feedbackDot !== slider) {
 						feedbackDot.className = "v2-feedback-dot pending";
 						feedbackDot.title = "State: PENDING";
 					}
