@@ -54,6 +54,9 @@ test.describe("Sequence Engine E2E Tests", () => {
 		await window.evaluate(() => {
 			localStorage.removeItem("manual_dashboard_interlock_enabled");
 			localStorage.removeItem("manual_dashboard_label_version");
+			localStorage.removeItem("sequence_loco_type");
+			localStorage.removeItem("sequence_loco_sel3");
+			localStorage.removeItem("sequence_loco_sel4");
 		});
 		await window.reload();
 		await window.waitForLoadState("domcontentloaded");
@@ -260,7 +263,7 @@ test.describe("Sequence Engine E2E Tests", () => {
 
 		// Wait for sequence log to appear and verdict badge to reach PASS
 		await window.waitForSelector(
-			'#seq-log-box div:has-text("=== STARTING SEQUENCE: TC-01 [MPCS V2] ===")',
+			'#seq-log-box div:has-text("=== STARTING SEQUENCE: TC-01 [MPCS V2] [LOCO: WAG-5] [AUX: ARNO] [DBR: Roof-Mounted] ===")',
 			{ timeout: 10000 },
 		);
 		await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
@@ -309,6 +312,131 @@ test.describe("Sequence Engine E2E Tests", () => {
 		expect(simulatorCluster.getCoil(7, 9)).toBe(false); // I-105 (V2 QLM RDT)
 		expect(simulatorCluster.getCoil(5, 8)).toBe(false); // I-72
 		expect(simulatorCluster.getDiscreteInput(4, DI_POS_TO_ADDR[5])).toBe(false);
+	});
+
+	test("should dynamically apply loco selection signals (I-80..I-83 / LOCO-SEL1..4) from UI dropdowns", async () => {
+		await window.locator("#tab-sequence").click();
+		await window.locator("#seq-select").selectOption("TC-01");
+		await window.locator("#seq-hw-version").selectOption("v2");
+		simulatorCluster.expectedRedundantVersion = "v2";
+
+		// Backend IPC must reject invalid locoType, auxConverter, and dbrType
+		const invalidLocoRes = await window.evaluate(() =>
+			window.api.startSequence("TC-01", {
+				hardwareVersion: "v2",
+				locoType: "UNKNOWN-LOCO",
+			}),
+		);
+		expect(invalidLocoRes.success).toBe(false);
+		expect(invalidLocoRes.error).toContain("Unsupported loco type");
+
+		const invalidAuxRes = await window.evaluate(() =>
+			window.api.startSequence("TC-01", {
+				hardwareVersion: "v2",
+				locoType: "WAG-5",
+				auxConverter: "INVALID-AUX",
+			}),
+		);
+		expect(invalidAuxRes.success).toBe(false);
+		expect(invalidAuxRes.error).toContain("Unsupported auxConverter");
+
+		const invalidDbrRes = await window.evaluate(() =>
+			window.api.startSequence("TC-01", {
+				hardwareVersion: "v2",
+				locoType: "WAG-5",
+				dbrType: "INVALID-DBR",
+			}),
+		);
+		expect(invalidDbrRes.success).toBe(false);
+		expect(invalidDbrRes.error).toContain("Unsupported dbrType");
+
+		for (const [
+			locoType,
+			auxConverter,
+			dbrType,
+			expectedI80,
+			expectedI81,
+			expectedI82,
+			expectedI83,
+		] of [
+			["WAP-4", "SIV", "Vertical", false, true, true, true],
+			["WAM-4", "SIV", "Roof-Mounted", true, true, true, false],
+			["WAG-7", "ARNO", "Vertical", false, false, false, true],
+		]) {
+			await window.locator("#seq-loco-type").selectOption(locoType);
+			await window.locator("#seq-loco-sel3").selectOption(auxConverter);
+			await window.locator("#seq-loco-sel4").selectOption(dbrType);
+			await expect(window.locator("#seq-loco-type")).toHaveValue(locoType);
+			await expect(window.locator("#seq-loco-sel3")).toHaveValue(auxConverter);
+			await expect(window.locator("#seq-loco-sel4")).toHaveValue(dbrType);
+
+			// Verify localStorage persistence for LOCO-SEL1..4 settings
+			const persisted = await window.evaluate(() => ({
+				locoType: localStorage.getItem("sequence_loco_type"),
+				locoSel3: localStorage.getItem("sequence_loco_sel3"),
+				locoSel4: localStorage.getItem("sequence_loco_sel4"),
+			}));
+			expect(persisted).toEqual({
+				locoType,
+				locoSel3: auxConverter,
+				locoSel4: dbrType,
+			});
+
+			// Snapshot Board 6 Coils 0..3 (I-80..I-83) write counts before this run
+			const i80Before = simulatorCluster.getWriteHistory(6, 0).length;
+			const i81Before = simulatorCluster.getWriteHistory(6, 1).length;
+			const i82Before = simulatorCluster.getWriteHistory(6, 2).length;
+			const i83Before = simulatorCluster.getWriteHistory(6, 3).length;
+
+			await window.locator("#btn-clear-seq-log").click();
+			await window.locator("#btn-start-seq").click();
+
+			await window.waitForSelector(
+				`#seq-log-box div:has-text("=== STARTING SEQUENCE: TC-01 [MPCS V2] [LOCO: ${locoType}] [AUX: ${auxConverter}] [DBR: ${dbrType}] ===")`,
+				{ timeout: 10000 },
+			);
+			await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
+				timeout: 15000,
+			});
+
+			const logText = await window.locator("#seq-log-box").textContent();
+			expect(logText).toContain(
+				`Loco Selection: ${locoType} / ${auxConverter} / ${dbrType} DBR`,
+			);
+
+			// Inspect only the Modbus writes issued during this run
+			const i80RunWrites = simulatorCluster
+				.getWriteHistory(6, 0)
+				.slice(i80Before);
+			const i81RunWrites = simulatorCluster
+				.getWriteHistory(6, 1)
+				.slice(i81Before);
+			const i82RunWrites = simulatorCluster
+				.getWriteHistory(6, 2)
+				.slice(i82Before);
+			const i83RunWrites = simulatorCluster
+				.getWriteHistory(6, 3)
+				.slice(i83Before);
+			expect(i80RunWrites.length).toBeGreaterThanOrEqual(1);
+			expect(i81RunWrites.length).toBeGreaterThanOrEqual(1);
+			expect(i82RunWrites.length).toBeGreaterThanOrEqual(1);
+			expect(i83RunWrites.length).toBeGreaterThanOrEqual(1);
+			expect(Boolean(i80RunWrites[0].value)).toBe(expectedI80);
+			expect(Boolean(i81RunWrites[0].value)).toBe(expectedI81);
+			expect(Boolean(i82RunWrites[0].value)).toBe(expectedI82);
+			expect(Boolean(i83RunWrites[0].value)).toBe(expectedI83);
+
+			// Safe teardown must leave I-80..I-83 de-energized (false)
+			expect(simulatorCluster.getCoil(6, 0)).toBe(false);
+			expect(simulatorCluster.getCoil(6, 1)).toBe(false);
+			expect(simulatorCluster.getCoil(6, 2)).toBe(false);
+			expect(simulatorCluster.getCoil(6, 3)).toBe(false);
+		}
+
+		// Restore default WAG-5 / ARNO / Roof-Mounted selections for subsequent tests
+		await window.locator("#seq-loco-type").selectOption("WAG-5");
+		await window.locator("#seq-loco-sel3").selectOption("ARNO");
+		await window.locator("#seq-loco-sel4").selectOption("Roof-Mounted");
 	});
 
 	test("should handle emergency stop and de-energize outputs", async () => {

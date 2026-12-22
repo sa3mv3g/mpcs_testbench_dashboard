@@ -622,7 +622,8 @@
       max-width: 100%;
     }
 
-    .seq-field-spec {
+    .seq-field-spec,
+    .seq-field-loco {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -656,9 +657,12 @@
       text-overflow: ellipsis;
     }
 
-    #seq-hw-version {
-      flex: 0 0 auto;
-      min-width: 148px;
+    #seq-hw-version,
+    #seq-loco-type,
+    #seq-loco-sel3,
+    #seq-loco-sel4 {
+      flex: 0 1 auto;
+      min-width: 136px;
       max-width: 100%;
       box-sizing: border-box;
       padding: 8px 10px;
@@ -1746,6 +1750,29 @@
             <option value="">-- Select V2 / V3 --</option>
             <option value="v2">MPCS V2 </option>
             <option value="v3">MPCS V3</option>
+          </select>
+        </div>
+        <div class="seq-field-loco">
+          <label for="seq-loco-type" class="seq-toolbar-label">Loco Type:</label>
+          <select id="seq-loco-type" title="Select target locomotive class (drives I-80 LOCO SEL 1 &amp; I-81 LOCO SEL 2 per TC 119 Part III §2.0)">
+            <option value="WAG-5" selected>WAG-5 (I-80=1, I-81=0)</option>
+            <option value="WAG-7">WAG-7 (I-80=0, I-81=0)</option>
+            <option value="WAP-4">WAP-4 (I-80=0, I-81=1)</option>
+            <option value="WAM-4">WAM-4 (I-80=1, I-81=1)</option>
+          </select>
+        </div>
+        <div class="seq-field-loco">
+          <label for="seq-loco-sel3" class="seq-toolbar-label">Aux Converter:</label>
+          <select id="seq-loco-sel3" title="Select auxiliary converter type (drives I-82 LOCO SEL 3: 0=ARNO, 1=SIV per TC 119 Part III §2.0)">
+            <option value="ARNO" selected>ARNO (I-82=0)</option>
+            <option value="SIV">SIV (I-82=1)</option>
+          </select>
+        </div>
+        <div class="seq-field-loco">
+          <label for="seq-loco-sel4" class="seq-toolbar-label">DBR Type:</label>
+          <select id="seq-loco-sel4" title="Select Dynamic Braking Resistor type (drives I-83 LOCO SEL 4: 0=Roof-Mounted, 1=Vertical per TC 119 Part III §2.0)">
+            <option value="Roof-Mounted" selected>Roof-Mounted (I-83=0)</option>
+            <option value="Vertical">Vertical (I-83=1)</option>
           </select>
         </div>
       </div>

@@ -30,6 +30,8 @@ const { SequenceRegistry } = require("./sequence-engine/registry");
 const { SequenceRunner } = require("./sequence-engine/runner");
 const {
 	assertHardwareVersion,
+	extractLocoSelectionInput,
+	resolveLocoSelection,
 	getRedundantPartners,
 	getManualDefaultHighSignals,
 	getManualDefaultHighGuiIds,
@@ -1506,6 +1508,14 @@ ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 		return { success: false, error: verErr.message };
 	}
 
+	let locoSelection;
+	try {
+		locoSelection = resolveLocoSelection(extractLocoSelectionInput(runOptions));
+	} catch (locoErr) {
+		log.error(`[IPC] sequence:start — ${locoErr.message}`);
+		return { success: false, error: locoErr.message };
+	}
+
 	let metadata = {};
 	try {
 		metadata = await db.getTestMetadata();
@@ -1517,6 +1527,10 @@ ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 		const result = await sequenceRunner.start(seq, {
 			...runOptions,
 			hardwareVersion,
+			locoType: locoSelection.id,
+			auxConverter: locoSelection.auxConverter,
+			dbrType: locoSelection.dbrType,
+			locoSelection,
 			metadata,
 		});
 		return { success: true, result };

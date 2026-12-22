@@ -12,12 +12,24 @@
 const path = require("path");
 const {
 	resolveSignal,
+	resolveLocoSelection,
+	DEFAULT_LOCO_TYPE,
+	DEFAULT_AUX_CONVERTER,
+	DEFAULT_DBR_TYPE,
+	LOCO_SEL3_OPTIONS,
+	LOCO_SEL4_OPTIONS,
+	getLocoSelectionProfiles,
+	getLocoSel3Options,
+	getLocoSel4Options,
+	normalizeAuxConverter,
+	normalizeDbrType,
 	getRedundantTwins,
 	getRedundantPartners,
 	getManualDefaultHighSignals,
 	getManualDefaultHighGuiIds,
 	REDUNDANT_INPUT_PAIRS,
 } = require("../src/sequence-engine/signal-map");
+const { applyLocoSelection } = require("../src/sequences/common-presets");
 const { SequenceRegistry } = require("../src/sequence-engine/registry");
 const {
 	TestbenchHarness,
@@ -58,13 +70,31 @@ describe("Action Sequence Engine Test Suite", () => {
 				guiId: "do-2-0",
 			});
 
-			const sig80 = resolveSignal("I-80"); // Mode Selection
+			const sig80 = resolveSignal("I-80"); // Mode Selection (LOCO-SEL1)
 			expect(sig80).toEqual({
 				tag: "I-80",
 				type: "stimulus",
 				devId: 6,
 				address: 0,
 				guiId: "do-6-0",
+			});
+
+			const sig82 = resolveSignal("I-82"); // Aux Converter (LOCO-SEL3)
+			expect(sig82).toEqual({
+				tag: "I-82",
+				type: "stimulus",
+				devId: 6,
+				address: 2,
+				guiId: "do-6-2",
+			});
+
+			const sig83 = resolveSignal("I-83"); // DBR Type (LOCO-SEL4)
+			expect(sig83).toEqual({
+				tag: "I-83",
+				type: "stimulus",
+				devId: 6,
+				address: 3,
+				guiId: "do-6-3",
 			});
 		});
 
@@ -212,6 +242,126 @@ describe("Action Sequence Engine Test Suite", () => {
 			expect(() => getManualDefaultHighSignals("v99")).toThrow(
 				/Hardware version/,
 			);
+		});
+
+		test("Resolves dynamic locomotive selection profiles (I-80..I-83) per RDSO TC 119 Part III §2.0", () => {
+			expect(DEFAULT_LOCO_TYPE).toBe("WAG-5");
+			expect(DEFAULT_AUX_CONVERTER).toBe("ARNO");
+			expect(DEFAULT_DBR_TYPE).toBe("Roof-Mounted");
+			expect(getLocoSelectionProfiles().map((p) => p.id)).toEqual([
+				"WAG-5",
+				"WAG-7",
+				"WAP-4",
+				"WAM-4",
+			]);
+			expect(getLocoSel3Options().map((o) => [o.id, o.value])).toEqual([
+				["ARNO", 0],
+				["SIV", 1],
+			]);
+			expect(getLocoSel4Options().map((o) => [o.id, o.value])).toEqual([
+				["Roof-Mounted", 0],
+				["Vertical", 1],
+			]);
+			expect(LOCO_SEL3_OPTIONS.SIV.signal).toBe("I-82");
+			expect(LOCO_SEL4_OPTIONS.Vertical.signal).toBe("I-83");
+
+			// Normalizers for LOCO-SEL3 and LOCO-SEL4
+			expect(normalizeAuxConverter("siv")).toBe("SIV");
+			expect(normalizeAuxConverter(1)).toBe("SIV");
+			expect(normalizeAuxConverter(false)).toBe("ARNO");
+			expect(normalizeAuxConverter("INVALID")).toBeNull();
+			expect(normalizeDbrType("vertical")).toBe("Vertical");
+			expect(normalizeDbrType("roof")).toBe("Roof-Mounted");
+			expect(normalizeDbrType(1)).toBe("Vertical");
+			expect(normalizeDbrType(0)).toBe("Roof-Mounted");
+			expect(normalizeDbrType("INVALID")).toBeNull();
+
+			// Default when omitted/empty
+			expect(resolveLocoSelection()).toMatchObject({
+				id: "WAG-5",
+				auxConverter: "ARNO",
+				dbrType: "Roof-Mounted",
+				locoSel3: "ARNO",
+				locoSel4: "Roof-Mounted",
+				signals: { "I-80": 1, "I-81": 0, "I-82": 0, "I-83": 0 },
+			});
+			expect(resolveLocoSelection("")).toMatchObject({
+				id: "WAG-5",
+				signals: { "I-80": 1, "I-81": 0, "I-82": 0, "I-83": 0 },
+			});
+
+			// Explicit locomotive classes + case/hyphen normalization
+			expect(resolveLocoSelection("WAG-7").signals).toEqual({
+				"I-80": 0,
+				"I-81": 0,
+				"I-82": 0,
+				"I-83": 0,
+			});
+			expect(resolveLocoSelection("wap4").signals).toEqual({
+				"I-80": 0,
+				"I-81": 1,
+				"I-82": 0,
+				"I-83": 0,
+			});
+			expect(resolveLocoSelection("WAM-4").signals).toEqual({
+				"I-80": 1,
+				"I-81": 1,
+				"I-82": 0,
+				"I-83": 0,
+			});
+
+			// Equipment config overrides (SIV + Vertical DBR via auxConverter/dbrType and locoSel3/locoSel4)
+			expect(
+				resolveLocoSelection({
+					locoType: "WAP-4",
+					auxConverter: "SIV",
+					dbrType: "Vertical",
+				}),
+			).toMatchObject({
+				id: "WAP-4",
+				auxConverter: "SIV",
+				dbrType: "Vertical",
+				locoSel3: "SIV",
+				locoSel4: "Vertical",
+				signals: { "I-80": 0, "I-81": 1, "I-82": 1, "I-83": 1 },
+			});
+
+			expect(
+				resolveLocoSelection({
+					locoType: "WAG-7",
+					locoSel3: 1,
+					locoSel4: "Roof",
+				}),
+			).toMatchObject({
+				id: "WAG-7",
+				auxConverter: "SIV",
+				dbrType: "Roof-Mounted",
+				signals: { "I-80": 0, "I-81": 0, "I-82": 1, "I-83": 0 },
+			});
+
+			// Direct signal override syncs auxConverter & dbrType fields
+			expect(
+				resolveLocoSelection({
+					locoType: "WAM-4",
+					signals: { "I-82": 1, "I-83": 1 },
+				}),
+			).toMatchObject({
+				id: "WAM-4",
+				auxConverter: "SIV",
+				dbrType: "Vertical",
+				signals: { "I-80": 1, "I-81": 1, "I-82": 1, "I-83": 1 },
+			});
+
+			// Invalid loco type / LOCO-SEL3 / LOCO-SEL4 reject cleanly
+			expect(() => resolveLocoSelection("WDP-4D")).toThrow(
+				/Unsupported loco type/,
+			);
+			expect(() =>
+				resolveLocoSelection({ locoType: "WAG-5", auxConverter: "STATIC-X" }),
+			).toThrow(/Unsupported auxConverter/);
+			expect(() =>
+				resolveLocoSelection({ locoType: "WAG-5", dbrType: "Underframe" }),
+			).toThrow(/Unsupported dbrType/);
 		});
 	});
 
@@ -673,6 +823,133 @@ describe("Action Sequence Engine Test Suite", () => {
 			}
 		});
 
+		test("Dynamically conditions I-80..I-83 loco selection signals (LOCO-SEL1..4) in sequences", async () => {
+			const registry = new SequenceRegistry(
+				path.join(__dirname, "..", "src", "sequences"),
+			);
+			registry.loadAll();
+			const tc01 = registry.get("TC-01");
+
+			for (const [
+				locoType,
+				auxConverter,
+				dbrType,
+				expectedI80,
+				expectedI81,
+				expectedI82,
+				expectedI83,
+			] of [
+				["WAG-5", "ARNO", "Roof-Mounted", 1, 0, 0, 0],
+				["WAG-7", "SIV", "Roof-Mounted", 0, 0, 1, 0],
+				["WAP-4", "ARNO", "Vertical", 0, 1, 0, 1],
+				["WAM-4", "SIV", "Vertical", 1, 1, 1, 1],
+			]) {
+				const writes = [];
+				const mockCache = { "di-4-21": { processValue: 1 } }; // O-28 LSDJ active
+				const runner = new SequenceRunner({
+					directWrite: async (params) => {
+						writes.push(params);
+						return { success: true };
+					},
+					getDeviceIp: async () => "127.0.0.1",
+					latestIndicatorState: mockCache,
+				});
+
+				const res = await runner.start(tc01, {
+					hardwareVersion: "v2",
+					locoType,
+					auxConverter,
+					dbrType,
+				});
+				expect(res.status).toBe("PASS");
+				expect(res.locoType).toBe(locoType);
+				expect(res.auxConverter).toBe(auxConverter);
+				expect(res.dbrType).toBe(dbrType);
+
+				// First writes to I-80..I-83 (Board 6, Coils 0..3) must match selected loco + LOCO-SEL3/4
+				const firstI80 = writes.find(
+					(w) => w.fc === "writeCoil" && w.unitId === 6 && w.address === 0,
+				);
+				const firstI81 = writes.find(
+					(w) => w.fc === "writeCoil" && w.unitId === 6 && w.address === 1,
+				);
+				const firstI82 = writes.find(
+					(w) => w.fc === "writeCoil" && w.unitId === 6 && w.address === 2,
+				);
+				const firstI83 = writes.find(
+					(w) => w.fc === "writeCoil" && w.unitId === 6 && w.address === 3,
+				);
+				expect(firstI80).toMatchObject({ value: expectedI80 });
+				expect(firstI81).toMatchObject({ value: expectedI81 });
+				expect(firstI82).toMatchObject({ value: expectedI82 });
+				expect(firstI83).toMatchObject({ value: expectedI83 });
+
+				// Safe teardown must leave I-80..I-83 at 0
+				for (const addr of [0, 1, 2, 3]) {
+					const lastWrite = [...writes]
+						.reverse()
+						.find(
+							(w) =>
+								w.fc === "writeCoil" && w.unitId === 6 && w.address === addr,
+						);
+					expect(lastWrite.value).toBe(0);
+				}
+			}
+
+			// Partial override in applyLocoSelection preserves harness locoType while overriding LOCO-SEL3/4
+			const partialWrites = [];
+			const partialHarness = new TestbenchHarness({
+				directWrite: async (params) => {
+					partialWrites.push(params);
+					return { success: true };
+				},
+				getDeviceIp: async () => "127.0.0.1",
+				latestIndicatorState: {},
+				hardwareVersion: "v2",
+				locoType: "WAP-4",
+			});
+			const applied = await applyLocoSelection(partialHarness, {
+				auxConverter: "SIV",
+				dbrType: "Vertical",
+			});
+			expect(applied).toMatchObject({
+				id: "WAP-4",
+				auxConverter: "SIV",
+				dbrType: "Vertical",
+				signals: { "I-80": 0, "I-81": 1, "I-82": 1, "I-83": 1 },
+			});
+			expect(partialWrites.map((w) => [w.unitId, w.address, w.value])).toEqual([
+				[6, 0, 0],
+				[6, 1, 1],
+				[6, 2, 1],
+				[6, 3, 1],
+			]);
+
+			// Unsupported locoType / auxConverter / dbrType should reject before running
+			const runner = new SequenceRunner({
+				directWrite: async () => ({ success: true }),
+				getDeviceIp: async () => "127.0.0.1",
+				latestIndicatorState: {},
+			});
+			await expect(
+				runner.start(tc01, { hardwareVersion: "v2", locoType: "INVALID-LOCO" }),
+			).rejects.toThrow(/Unsupported loco type/);
+			await expect(
+				runner.start(tc01, {
+					hardwareVersion: "v2",
+					locoType: "WAG-5",
+					auxConverter: "BAD-AUX",
+				}),
+			).rejects.toThrow(/Unsupported auxConverter/);
+			await expect(
+				runner.start(tc01, {
+					hardwareVersion: "v2",
+					locoType: "WAG-5",
+					dbrType: "BAD-DBR",
+				}),
+			).rejects.toThrow(/Unsupported dbrType/);
+		});
+
 		test("Executes all 11 sequences (TS-00 and TC-01..TC-10) to PASS against reactive MPCS state machine", async () => {
 			jest.setTimeout(60000);
 			const { ModbusSimulatorCluster } = require("./mpcs-8board-simulator");
@@ -843,6 +1120,29 @@ describe("Action Sequence Engine Test Suite", () => {
 			const auditSheet = workbook.getWorksheet("Step Details");
 			expect(auditSheet).toBeDefined();
 			expect(auditSheet.rowCount).toBe(8); // Header + 7 steps
+
+			// Verify dynamic loco_type appears in Locomotive Model row when present
+			const wap4Workbook = await generateSequenceCertificateWorkbook({
+				...mockRun,
+				metadata: { ...mockRun.metadata, loco_type: "WAP-4" },
+			});
+			expect(wap4Workbook.getWorksheet("Certificate").getCell("B2").value).toBe(
+				"WAP-4 Electric Locomotive",
+			);
+
+			// Verify LOCO-SEL3 (aux_converter) & LOCO-SEL4 (dbr_type) appear when present
+			const sivVertWorkbook = await generateSequenceCertificateWorkbook({
+				...mockRun,
+				metadata: {
+					...mockRun.metadata,
+					loco_type: "WAP-4",
+					aux_converter: "SIV",
+					dbr_type: "Vertical",
+				},
+			});
+			expect(
+				sivVertWorkbook.getWorksheet("Certificate").getCell("B2").value,
+			).toBe("WAP-4 Electric Locomotive (SIV, Vertical DBR)");
 		});
 	});
 });

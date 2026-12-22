@@ -11,7 +11,11 @@
  */
 
 const { TestbenchHarness, AbortError } = require("./harness");
-const { assertHardwareVersion } = require("./signal-map");
+const {
+	assertHardwareVersion,
+	extractLocoSelectionInput,
+	resolveLocoSelection,
+} = require("./signal-map");
 const db = require("../db");
 const log = require("electron-log");
 
@@ -61,7 +65,7 @@ class SequenceRunner {
 	 * Execute a sequence definition object.
 	 *
 	 * @param {Object} sequenceDef - Sequence definition from src/sequences/
-	 * @param {Object} [runOptions] - { debugFreezeOnFailure?: boolean, metadata?: Object }
+	 * @param {Object} [runOptions] - { hardwareVersion: 'v2'|'v3', locoType?: string, auxConverter?: string, dbrType?: string, locoSelection?: Object, debugFreezeOnFailure?: boolean, metadata?: Object }
 	 */
 	async start(sequenceDef, runOptions = {}) {
 		if (this.state === "RUNNING") {
@@ -72,6 +76,9 @@ class SequenceRunner {
 
 		// Require explicit hardwareVersion ('v2' or 'v3') — never silently fall back
 		const hardwareVersion = assertHardwareVersion(runOptions.hardwareVersion);
+		const locoSelection = resolveLocoSelection(
+			extractLocoSelectionInput(runOptions),
+		);
 
 		this.state = "RUNNING";
 		this.currentSequence = sequenceDef;
@@ -80,6 +87,9 @@ class SequenceRunner {
 		const metadata = {
 			...(runOptions.metadata || {}),
 			hardware_version: hardwareVersion.toUpperCase(),
+			loco_type: locoSelection.id,
+			aux_converter: locoSelection.auxConverter,
+			dbr_type: locoSelection.dbrType,
 		};
 
 		// Notify main process to engage 100ms high-speed polling
@@ -98,6 +108,8 @@ class SequenceRunner {
 			getDeviceIp: this.getDeviceIp,
 			latestIndicatorState: this.latestIndicatorState,
 			hardwareVersion,
+			locoType: locoSelection.id,
+			locoSelection,
 			logger: (msg) => {
 				log.info(`[Sequence:${sequenceDef.id}] ${msg}`);
 				this.emitToRenderer("sequence:log", {
@@ -112,13 +124,17 @@ class SequenceRunner {
 		});
 		this.currentHarness = harness;
 		harness.log(
-			`Active Hardware Profile: MPCS ${hardwareVersion.toUpperCase()}`,
+			`Active Hardware Profile: MPCS ${hardwareVersion.toUpperCase()} | Loco Selection: ${locoSelection.id} / ${locoSelection.auxConverter} / ${locoSelection.dbrType} DBR (I-80=${locoSelection.signals["I-80"]}, I-81=${locoSelection.signals["I-81"]}, I-82=${locoSelection.signals["I-82"]}, I-83=${locoSelection.signals["I-83"]})`,
 		);
 
 		this.emitToRenderer("sequence:started", {
 			sequenceId: sequenceDef.id,
 			sequenceName: sequenceDef.name,
 			testType: sequenceDef.type || "positive",
+			locoType: locoSelection.id,
+			auxConverter: locoSelection.auxConverter,
+			dbrType: locoSelection.dbrType,
+			locoSelection,
 			totalSteps: sequenceDef.steps ? sequenceDef.steps.length : 1,
 			startTime,
 		});
@@ -281,6 +297,10 @@ class SequenceRunner {
 				runId: this.activeRunId,
 				sequenceId: sequenceDef.id,
 				sequenceName: sequenceDef.name,
+				locoType: locoSelection.id,
+				auxConverter: locoSelection.auxConverter,
+				dbrType: locoSelection.dbrType,
+				locoSelection,
 				status: overallStatus,
 				durationMs,
 				totalSteps: sequenceDef.steps ? sequenceDef.steps.length : 1,

@@ -56,8 +56,16 @@ async function generateSequenceCertificateWorkbook(runRecord) {
 	certSheet.getRow(1).height = 32;
 
 	// Rows 2..11: Key-Value Provenance
+	const equipmentParts = [
+		metadata.aux_converter || null,
+		metadata.dbr_type ? `${metadata.dbr_type} DBR` : null,
+	].filter(Boolean);
+	const locoModelValue = metadata.loco_type
+		? `${metadata.loco_type} Electric Locomotive${equipmentParts.length > 0 ? ` (${equipmentParts.join(", ")})` : ""}`
+		: "Standard Electric Locomotive";
+
 	const certData = [
-		["Locomotive Model", "Standard Electric Locomotive"],
+		["Locomotive Model", locoModelValue],
 		["MPCS Serial Number", metadata.mpcs_serial_number || "MPCS-TESTBENCH"],
 		["Locomotive (LOCO) Number", metadata.loco_number || "LOCO-23145"],
 		["Tested By (Technician)", metadata.tested_by || "Testbench Operator"],

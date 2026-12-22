@@ -8,21 +8,75 @@
  * - On-floor Medha MCS 657 V2 bench verification
  */
 
-async function applyPreBootPresets(bench) {
-	bench.log("Applying Pre-Boot Static Presets (Cold Standstill Baseline)...");
+const {
+	extractLocoSelectionInput,
+	resolveLocoSelection,
+} = require("../sequence-engine/signal-map");
 
-	// 1. Locomotive Mode Selection (WAG-5 + ARNO + Roof-Mounted DBR per TC 119 Part III §2.0)
-	await bench.set("I-80", 1, "Loco Selection 1: WAG-5 (I-80=1, I-81=0)");
-	await bench.set("I-81", 0, "Loco Selection 2: WAG-5 (I-80=1, I-81=0)");
+/**
+ * Applies dynamic locomotive class & equipment selection signals (I-80..I-83)
+ * per RDSO TC 119 Part III §2.0 using the active harness loco selection (or explicit override).
+ * Supports overriding individual LOCO-SEL3 (I-82) / LOCO-SEL4 (I-83) fields on top of the active harness selection.
+ */
+async function applyLocoSelection(bench, locoOverride) {
+	const baseSelection = resolveLocoSelection(
+		bench.locoSelection ?? bench.locoType,
+	);
+	let selectionInput = locoOverride;
+	if (
+		locoOverride &&
+		typeof locoOverride === "object" &&
+		locoOverride.id === undefined &&
+		locoOverride.locoType === undefined &&
+		locoOverride.type === undefined
+	) {
+		selectionInput = {
+			...baseSelection,
+			...locoOverride,
+			signals: locoOverride.signals
+				? { ...baseSelection.signals, ...locoOverride.signals }
+				: undefined,
+		};
+	}
+	const selection = resolveLocoSelection(selectionInput ?? baseSelection);
+	const {
+		"I-80": i80,
+		"I-81": i81,
+		"I-82": i82,
+		"I-83": i83,
+	} = selection.signals;
+
+	await bench.set(
+		"I-80",
+		i80,
+		`Loco Selection 1 (LOCO-SEL1): ${selection.id} (I-80=${i80}, I-81=${i81})`,
+	);
+	await bench.set(
+		"I-81",
+		i81,
+		`Loco Selection 2 (LOCO-SEL2): ${selection.id} (I-80=${i80}, I-81=${i81})`,
+	);
 	await bench.set(
 		"I-82",
-		0,
-		"Loco Selection 3: ARNO Rotary Converter (0=Arno, 1=SIV)",
+		i82,
+		`Loco Selection 3 (LOCO-SEL3): ${selection.auxConverter} Converter (I-82=${i82}; 0=ARNO, 1=SIV)`,
 	);
 	await bench.set(
 		"I-83",
-		0,
-		"Loco Selection 4: Roof-Mounted DBR (0=Roof, 1=Vertical)",
+		i83,
+		`Loco Selection 4 (LOCO-SEL4): ${selection.dbrType} DBR (I-83=${i83}; 0=Roof-Mounted, 1=Vertical)`,
+	);
+
+	return selection;
+}
+
+async function applyPreBootPresets(bench, options = {}) {
+	bench.log("Applying Pre-Boot Static Presets (Cold Standstill Baseline)...");
+
+	// 1. Dynamic Locomotive Mode & Equipment Selection (I-80..I-83 per TC 119 Part III §2.0)
+	const locoSelection = await applyLocoSelection(
+		bench,
+		extractLocoSelectionInput(options),
 	);
 
 	// 2. Pneumatic Pressure Governors (Healthy air pressures)
@@ -66,7 +120,7 @@ async function applyPreBootPresets(bench) {
 	await bench.set(
 		"I-64",
 		1,
-		"QLA_FB: Auxiliary Winding Overcurrent Healthy (ARNO mode)",
+		`QLA_FB: Auxiliary Winding Overcurrent Healthy (${locoSelection.auxConverter} mode)`,
 	);
 	await bench.set(
 		"I-63",
@@ -221,8 +275,8 @@ async function enableOheAfterVept(bench) {
  * Brings the testbench up to the "Before DJ-Close" state:
  * Cold Pre-Boot + Cab-1 Active (BL, BL1) + Pantograph Raised (ZPT1_2 -> O-02/O-03 -> 1 EN + AO-CH-1=10000) + BLDJ Armed (I-00=1).
  */
-async function prepareBeforeDjClose(bench) {
-	await applyPreBootPresets(bench);
+async function prepareBeforeDjClose(bench, options = {}) {
+	await applyPreBootPresets(bench, options);
 	await bench.set("I-48", 1, "BL Key = High");
 	await bench.set("I-72", 1, "BL1 (Cab-1) = High");
 	await bench.set("I-05", 1, "ZPT1_2: Pantograph 1 Raised");
@@ -300,6 +354,7 @@ async function executeDjCloseHandshake(bench, options = {}) {
 }
 
 module.exports = {
+	applyLocoSelection,
 	applyPreBootPresets,
 	enableOheAfterVept,
 	prepareBeforeDjClose,

@@ -139,8 +139,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	function syncCustomIpVisibility() {
 		if (!customInterfaceIpInput || !networkInterfaceSelect) return;
-		const isCustom =
-			networkInterfaceSelect.value === CUSTOM_INTERFACE_VALUE;
+		const isCustom = networkInterfaceSelect.value === CUSTOM_INTERFACE_VALUE;
 		customInterfaceIpInput.style.display = isCustom ? "inline-block" : "none";
 		if (isCustom && !customInterfaceIpInput.value.trim()) {
 			customInterfaceIpInput.value = DEFAULT_CUSTOM_INTERFACE_IP;
@@ -1142,7 +1141,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 								value: !!targetVal,
 								unitId: dev,
 							});
-							if (writeRes && writeRes.success && feedbackDot && feedbackDot !== sw) {
+							if (
+								writeRes &&
+								writeRes.success &&
+								feedbackDot &&
+								feedbackDot !== sw
+							) {
 								feedbackDot.className = "v2-feedback-dot";
 								feedbackDot.title = "State: SYNCED";
 							}
@@ -1239,6 +1243,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	// --- Action Sequence Dashboard Controller ---
 	const seqSelect = document.getElementById("seq-select");
 	const seqHwVersion = document.getElementById("seq-hw-version");
+	const seqLocoType = document.getElementById("seq-loco-type");
+	const seqLocoSel3 = document.getElementById("seq-loco-sel3");
+	const seqLocoSel4 = document.getElementById("seq-loco-sel4");
 	const btnStartSeq = document.getElementById("btn-start-seq");
 	const btnStopSeq = document.getElementById("btn-stop-seq");
 	const chkDebugFreeze = document.getElementById("chk-debug-freeze");
@@ -1434,8 +1441,114 @@ document.addEventListener("DOMContentLoaded", async () => {
 		});
 	}
 
+	const SUPPORTED_LOCO_TYPES = new Set(["WAG-5", "WAG-7", "WAP-4", "WAM-4"]);
+	const SUPPORTED_AUX_CONVERTERS = new Set(["ARNO", "SIV"]);
+	const SUPPORTED_DBR_TYPES = new Set(["Roof-Mounted", "Vertical"]);
+
+	if (seqLocoType) {
+		try {
+			const savedLoco = localStorage.getItem("sequence_loco_type");
+			if (savedLoco && SUPPORTED_LOCO_TYPES.has(savedLoco)) {
+				seqLocoType.value = savedLoco;
+			}
+		} catch (e) {
+			console.warn(
+				"Failed to restore sequence_loco_type from localStorage:",
+				e,
+			);
+		}
+		seqLocoType.addEventListener("change", () => {
+			const chosenLoco = seqLocoType.value;
+			if (SUPPORTED_LOCO_TYPES.has(chosenLoco)) {
+				try {
+					localStorage.setItem("sequence_loco_type", chosenLoco);
+				} catch (e) {
+					console.warn("Failed to save sequence_loco_type to localStorage:", e);
+				}
+			}
+		});
+	}
+
+	if (seqLocoSel3) {
+		try {
+			const savedAux = localStorage.getItem("sequence_loco_sel3");
+			if (savedAux && SUPPORTED_AUX_CONVERTERS.has(savedAux)) {
+				seqLocoSel3.value = savedAux;
+			}
+		} catch (e) {
+			console.warn(
+				"Failed to restore sequence_loco_sel3 from localStorage:",
+				e,
+			);
+		}
+		seqLocoSel3.addEventListener("change", () => {
+			const chosenAux = seqLocoSel3.value;
+			if (SUPPORTED_AUX_CONVERTERS.has(chosenAux)) {
+				try {
+					localStorage.setItem("sequence_loco_sel3", chosenAux);
+				} catch (e) {
+					console.warn("Failed to save sequence_loco_sel3 to localStorage:", e);
+				}
+			}
+		});
+	}
+
+	if (seqLocoSel4) {
+		try {
+			const savedDbr = localStorage.getItem("sequence_loco_sel4");
+			if (savedDbr && SUPPORTED_DBR_TYPES.has(savedDbr)) {
+				seqLocoSel4.value = savedDbr;
+			}
+		} catch (e) {
+			console.warn(
+				"Failed to restore sequence_loco_sel4 from localStorage:",
+				e,
+			);
+		}
+		seqLocoSel4.addEventListener("change", () => {
+			const chosenDbr = seqLocoSel4.value;
+			if (SUPPORTED_DBR_TYPES.has(chosenDbr)) {
+				try {
+					localStorage.setItem("sequence_loco_sel4", chosenDbr);
+				} catch (e) {
+					console.warn("Failed to save sequence_loco_sel4 to localStorage:", e);
+				}
+			}
+		});
+	}
+
+	const getSelectedLocoType = () => {
+		if (seqLocoType && SUPPORTED_LOCO_TYPES.has(seqLocoType.value)) {
+			return seqLocoType.value;
+		}
+		return "WAG-5";
+	};
+
+	const getSelectedAuxConverter = () => {
+		if (seqLocoSel3 && SUPPORTED_AUX_CONVERTERS.has(seqLocoSel3.value)) {
+			return seqLocoSel3.value;
+		}
+		return "ARNO";
+	};
+
+	const getSelectedDbrType = () => {
+		if (seqLocoSel4 && SUPPORTED_DBR_TYPES.has(seqLocoSel4.value)) {
+			return seqLocoSel4.value;
+		}
+		return "Roof-Mounted";
+	};
+
+	const getSelectedLocoSelection = () => ({
+		locoType: getSelectedLocoType(),
+		auxConverter: getSelectedAuxConverter(),
+		dbrType: getSelectedDbrType(),
+	});
+
 	const getSelectedHardwareVersion = () => {
-		if (seqHwVersion && (seqHwVersion.value === "v2" || seqHwVersion.value === "v3")) {
+		if (
+			seqHwVersion &&
+			(seqHwVersion.value === "v2" || seqHwVersion.value === "v3")
+		) {
 			return seqHwVersion.value;
 		}
 		if (btnLabelV2 && btnLabelV2.classList.contains("active")) return "v2";
@@ -1452,9 +1565,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 			const hardwareVersion = getSelectedHardwareVersion();
 			if (!hardwareVersion) {
-				alert("Please select MPCS Hardware Spec (V2 or V3) before running a sequence.");
+				alert(
+					"Please select MPCS Hardware Spec (V2 or V3) before running a sequence.",
+				);
 				return;
 			}
+			const locoSelection = getSelectedLocoSelection();
+			const { locoType, auxConverter, dbrType } = locoSelection;
 			const debugFreeze = chkDebugFreeze ? chkDebugFreeze.checked : false;
 
 			btnStartSeq.style.display = "none";
@@ -1471,12 +1588,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}, 100);
 
 			appendSeqLog(
-				`=== STARTING SEQUENCE: ${seqId} [MPCS ${hardwareVersion.toUpperCase()}] ===`,
+				`=== STARTING SEQUENCE: ${seqId} [MPCS ${hardwareVersion.toUpperCase()}] [LOCO: ${locoType}] [AUX: ${auxConverter}] [DBR: ${dbrType}] ===`,
 			);
 			try {
 				const res = await window.api.startSequence(seqId, {
 					debugFreezeOnFailure: debugFreeze,
 					hardwareVersion,
+					locoType,
+					auxConverter,
+					dbrType,
+					locoSelection,
 				});
 				if (res && res.success === false) {
 					appendSeqLog(`[ERROR] ${res.error || "Failed to start sequence"}`);

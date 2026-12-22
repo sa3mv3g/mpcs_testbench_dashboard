@@ -11,6 +11,8 @@
 const {
 	resolveSignal,
 	assertHardwareVersion,
+	extractLocoSelectionInput,
+	resolveLocoSelection,
 	getRedundantTwins,
 } = require("./signal-map");
 
@@ -50,6 +52,12 @@ class TestbenchHarness {
 			options.hardwareVersion !== undefined && options.hardwareVersion !== null
 				? assertHardwareVersion(options.hardwareVersion)
 				: null;
+		this.locoSelection = resolveLocoSelection(
+			extractLocoSelectionInput(options),
+		);
+		this.locoType = this.locoSelection.id;
+		this.auxConverter = this.locoSelection.auxConverter;
+		this.dbrType = this.locoSelection.dbrType;
 
 		// Track all written signals during this sequence run for Safe Teardown
 		this.energizedSignals = new Map(); // signalTag -> { target, value }

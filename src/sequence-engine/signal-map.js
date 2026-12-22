@@ -176,6 +176,103 @@ const LOGICAL_SIGNAL_ALIASES = {
 };
 
 /**
+ * Locomotive Class & Equipment Selection Profiles per RDSO TC 119 Part III §2.0
+ * and Medha MCS 657 V2 Operation Manual (IM-58, Annexure VI).
+ *
+ * Digital Inputs on Card 6:
+ * - I-80 (LOCO SEL 1), I-81 (LOCO SEL 2): Locomotive Class
+ *     WAG-7: I-80=0, I-81=0
+ *     WAP-4: I-80=0, I-81=1
+ *     WAG-5: I-80=1, I-81=0
+ *     WAM-4: I-80=1, I-81=1
+ * - I-82 (LOCO SEL 3): Auxiliary Converter (0=ARNO, 1=SIV)
+ * - I-83 (LOCO SEL 4): DBR Type (0=Roof-Mounted, 1=Vertical)
+ */
+const DEFAULT_LOCO_TYPE = "WAG-5";
+const DEFAULT_AUX_CONVERTER = "ARNO";
+const DEFAULT_DBR_TYPE = "Roof-Mounted";
+
+const LOCO_SEL3_OPTIONS = {
+	ARNO: {
+		id: "ARNO",
+		label: "ARNO (I-82=0)",
+		signal: "I-82",
+		value: 0,
+	},
+	SIV: {
+		id: "SIV",
+		label: "SIV (I-82=1)",
+		signal: "I-82",
+		value: 1,
+	},
+};
+
+const LOCO_SEL4_OPTIONS = {
+	"Roof-Mounted": {
+		id: "Roof-Mounted",
+		label: "Roof-Mounted (I-83=0)",
+		signal: "I-83",
+		value: 0,
+	},
+	Vertical: {
+		id: "Vertical",
+		label: "Vertical (I-83=1)",
+		signal: "I-83",
+		value: 1,
+	},
+};
+
+const LOCO_SELECTION_PROFILES = {
+	"WAG-5": {
+		id: "WAG-5",
+		label: "WAG-5 (I-80=1, I-81=0)",
+		signals: { "I-80": 1, "I-81": 0, "I-82": 0, "I-83": 0 },
+		auxConverter: DEFAULT_AUX_CONVERTER,
+		dbrType: DEFAULT_DBR_TYPE,
+		locoSel3: DEFAULT_AUX_CONVERTER,
+		locoSel4: DEFAULT_DBR_TYPE,
+	},
+	"WAG-7": {
+		id: "WAG-7",
+		label: "WAG-7 (I-80=0, I-81=0)",
+		signals: { "I-80": 0, "I-81": 0, "I-82": 0, "I-83": 0 },
+		auxConverter: DEFAULT_AUX_CONVERTER,
+		dbrType: DEFAULT_DBR_TYPE,
+		locoSel3: DEFAULT_AUX_CONVERTER,
+		locoSel4: DEFAULT_DBR_TYPE,
+	},
+	"WAP-4": {
+		id: "WAP-4",
+		label: "WAP-4 (I-80=0, I-81=1)",
+		signals: { "I-80": 0, "I-81": 1, "I-82": 0, "I-83": 0 },
+		auxConverter: DEFAULT_AUX_CONVERTER,
+		dbrType: DEFAULT_DBR_TYPE,
+		locoSel3: DEFAULT_AUX_CONVERTER,
+		locoSel4: DEFAULT_DBR_TYPE,
+	},
+	"WAM-4": {
+		id: "WAM-4",
+		label: "WAM-4 (I-80=1, I-81=1)",
+		signals: { "I-80": 1, "I-81": 1, "I-82": 0, "I-83": 0 },
+		auxConverter: DEFAULT_AUX_CONVERTER,
+		dbrType: DEFAULT_DBR_TYPE,
+		locoSel3: DEFAULT_AUX_CONVERTER,
+		locoSel4: DEFAULT_DBR_TYPE,
+	},
+};
+
+const LOCO_TYPE_ALIASES = {
+	WAG5: "WAG-5",
+	"WAG-5": "WAG-5",
+	WAG7: "WAG-7",
+	"WAG-7": "WAG-7",
+	WAP4: "WAP-4",
+	"WAP-4": "WAP-4",
+	WAM4: "WAM-4",
+	"WAM-4": "WAM-4",
+};
+
+/**
  * Manual Dashboard "Reset to Default" HIGH (1) digital input signals per MPCS hardware version.
  * All other digital and analog outputs are reset to 0.
  * V3 currently mirrors V2 until V3-specific defaults are defined.
@@ -210,6 +307,188 @@ function normalizeHardwareVersion(version) {
 	const norm = version.trim().toLowerCase();
 	if (norm === "v2" || norm === "v3") return norm;
 	return null;
+}
+
+function normalizeLocoType(locoType) {
+	if (typeof locoType !== "string") return null;
+	const cleaned = locoType.trim().toUpperCase().replace(/\s+/g, "");
+	return LOCO_TYPE_ALIASES[cleaned] || null;
+}
+
+function normalizeAuxConverter(auxConverter) {
+	if (typeof auxConverter === "boolean") {
+		return auxConverter ? "SIV" : "ARNO";
+	}
+	if (typeof auxConverter === "number") {
+		if (auxConverter === 0) return "ARNO";
+		if (auxConverter === 1) return "SIV";
+		return null;
+	}
+	if (typeof auxConverter !== "string") return null;
+	const cleaned = auxConverter.trim().toUpperCase();
+	if (cleaned === "ARNO" || cleaned === "0") return "ARNO";
+	if (cleaned === "SIV" || cleaned === "1") return "SIV";
+	return null;
+}
+
+function normalizeDbrType(dbrType) {
+	if (typeof dbrType === "boolean") {
+		return dbrType ? "Vertical" : "Roof-Mounted";
+	}
+	if (typeof dbrType === "number") {
+		if (dbrType === 0) return "Roof-Mounted";
+		if (dbrType === 1) return "Vertical";
+		return null;
+	}
+	if (typeof dbrType !== "string") return null;
+	const cleaned = dbrType.trim().toUpperCase();
+	if (
+		cleaned === "ROOF" ||
+		cleaned === "ROOF-MOUNTED" ||
+		cleaned === "ROOF MOUNTED" ||
+		cleaned === "0"
+	) {
+		return "Roof-Mounted";
+	}
+	if (cleaned === "VERTICAL" || cleaned === "VERTICAL DBR" || cleaned === "1") {
+		return "Vertical";
+	}
+	return null;
+}
+
+/**
+ * Extract a locomotive selection option from a runOptions / presets options object,
+ * supporting both nested `locoSelection` objects and top-level `locoType`,
+ * `auxConverter`/`locoSel3`, and `dbrType`/`locoSel4` fields.
+ */
+function extractLocoSelectionInput(options) {
+	if (!options || typeof options !== "object") return options;
+	if (options.locoSelection !== undefined && options.locoSelection !== null) {
+		return options.locoSelection;
+	}
+	if (
+		options.auxConverter !== undefined ||
+		options.dbrType !== undefined ||
+		options.locoSel3 !== undefined ||
+		options.locoSel4 !== undefined
+	) {
+		return {
+			locoType: options.locoType,
+			auxConverter: options.auxConverter,
+			dbrType: options.dbrType,
+			locoSel3: options.locoSel3,
+			locoSel4: options.locoSel4,
+		};
+	}
+	return options.locoType;
+}
+
+/**
+ * Resolve a locomotive selection option (string ID like "WAP-4", config object,
+ * or omitted/empty -> DEFAULT_LOCO_TYPE) into a concrete signal map for I-80..I-83.
+ *
+ * @param {string|Object} [locoOption]
+ * @returns {{ id: string, label: string, auxConverter: string, dbrType: string, locoSel3: string, locoSel4: string, signals: { "I-80": number, "I-81": number, "I-82": number, "I-83": number } }}
+ */
+function resolveLocoSelection(locoOption) {
+	if (locoOption === undefined || locoOption === null || locoOption === "") {
+		const def = LOCO_SELECTION_PROFILES[DEFAULT_LOCO_TYPE];
+		return {
+			...def,
+			signals: { ...def.signals },
+		};
+	}
+
+	if (typeof locoOption === "string") {
+		const norm = normalizeLocoType(locoOption);
+		if (!norm) {
+			const supported = Object.keys(LOCO_SELECTION_PROFILES).join(", ");
+			throw new Error(
+				`Unsupported loco type: ${JSON.stringify(locoOption)} (expected one of: ${supported})`,
+			);
+		}
+		const profile = LOCO_SELECTION_PROFILES[norm];
+		return {
+			...profile,
+			signals: { ...profile.signals },
+		};
+	}
+
+	if (typeof locoOption === "object") {
+		const baseId = locoOption.id ?? locoOption.locoType ?? locoOption.type;
+		const base = resolveLocoSelection(baseId);
+		const signals = { ...base.signals };
+		let auxConverter = base.auxConverter;
+		let dbrType = base.dbrType;
+
+		if (locoOption.signals && typeof locoOption.signals === "object") {
+			for (const tag of ["I-80", "I-81", "I-82", "I-83"]) {
+				if (locoOption.signals[tag] !== undefined) {
+					signals[tag] = locoOption.signals[tag] ? 1 : 0;
+				}
+			}
+			auxConverter = signals["I-82"] ? "SIV" : "ARNO";
+			dbrType = signals["I-83"] ? "Vertical" : "Roof-Mounted";
+		}
+
+		const rawAux =
+			locoOption.auxConverter !== undefined
+				? locoOption.auxConverter
+				: locoOption.locoSel3;
+		if (rawAux !== undefined && rawAux !== null && rawAux !== "") {
+			const auxNorm = normalizeAuxConverter(rawAux);
+			if (!auxNorm) {
+				throw new Error(
+					`Unsupported auxConverter: ${JSON.stringify(rawAux)} (expected 'ARNO' or 'SIV')`,
+				);
+			}
+			auxConverter = auxNorm;
+			signals["I-82"] = LOCO_SEL3_OPTIONS[auxNorm].value;
+		}
+
+		const rawDbr =
+			locoOption.dbrType !== undefined
+				? locoOption.dbrType
+				: locoOption.locoSel4;
+		if (rawDbr !== undefined && rawDbr !== null && rawDbr !== "") {
+			const dbrNorm = normalizeDbrType(rawDbr);
+			if (!dbrNorm) {
+				throw new Error(
+					`Unsupported dbrType: ${JSON.stringify(rawDbr)} (expected 'Roof-Mounted' or 'Vertical')`,
+				);
+			}
+			dbrType = dbrNorm;
+			signals["I-83"] = LOCO_SEL4_OPTIONS[dbrNorm].value;
+		}
+
+		return {
+			...base,
+			auxConverter,
+			dbrType,
+			locoSel3: auxConverter,
+			locoSel4: dbrType,
+			signals,
+		};
+	}
+
+	throw new Error(
+		`Invalid loco selection option: ${JSON.stringify(locoOption)}`,
+	);
+}
+
+function getLocoSelectionProfiles() {
+	return Object.values(LOCO_SELECTION_PROFILES).map((p) => ({
+		...p,
+		signals: { ...p.signals },
+	}));
+}
+
+function getLocoSel3Options() {
+	return Object.values(LOCO_SEL3_OPTIONS).map((o) => ({ ...o }));
+}
+
+function getLocoSel4Options() {
+	return Object.values(LOCO_SEL4_OPTIONS).map((o) => ({ ...o }));
 }
 
 function assertHardwareVersion(version) {
@@ -435,9 +714,23 @@ module.exports = {
 	DI_ADDR_TO_POS,
 	REDUNDANT_INPUT_PAIRS,
 	LOGICAL_SIGNAL_ALIASES,
+	DEFAULT_LOCO_TYPE,
+	DEFAULT_AUX_CONVERTER,
+	DEFAULT_DBR_TYPE,
+	LOCO_SEL3_OPTIONS,
+	LOCO_SEL4_OPTIONS,
+	LOCO_SELECTION_PROFILES,
 	MANUAL_DEFAULT_HIGH_SIGNALS,
 	normalizeHardwareVersion,
 	assertHardwareVersion,
+	normalizeLocoType,
+	normalizeAuxConverter,
+	normalizeDbrType,
+	extractLocoSelectionInput,
+	resolveLocoSelection,
+	getLocoSelectionProfiles,
+	getLocoSel3Options,
+	getLocoSel4Options,
 	getRedundantTwins,
 	getRedundantPartners,
 	getManualDefaultHighSignals,
