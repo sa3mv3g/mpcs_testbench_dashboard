@@ -22,7 +22,11 @@ module.exports = {
 				await bench.set("I-72", 1, "BL1 (Cab-1) = High");
 				await bench.set("I-05", 1, "ZPT1_2: Pantograph 1 UP");
 				await enableOheAfterVept(bench);
-				await bench.set("AUX_WINDING", 380, "Aux Winding = 380 V AC");
+				await bench.set(
+					"AUX_WINDING",
+					10000,
+					"Aux Winding (AO-CH-3 / ao-3-0) = max (10000)",
+				);
 				await bench.wait(500);
 			},
 		},
@@ -74,8 +78,8 @@ module.exports = {
 				);
 				await bench.set(
 					"ARNO_BUS",
-					380,
-					"Arno Converter 3-Phase Bus = 380V AC",
+					10000,
+					"Arno Converter 3-Phase Bus (AO-CH-4 / ao-4-0) = max (10000)",
 				);
 			},
 		},

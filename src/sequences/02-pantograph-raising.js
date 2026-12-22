@@ -53,8 +53,8 @@ module.exports = {
 				);
 				await bench.set(
 					"AUX_WINDING",
-					380,
-					"Auxiliary Transformer Winding = 380 V AC",
+					10000,
+					"Auxiliary Transformer Winding (AO-CH-3 / ao-3-0) = max (10000)",
 				);
 				await bench.set(
 					"I-63",

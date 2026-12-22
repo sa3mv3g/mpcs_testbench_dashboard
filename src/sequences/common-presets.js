@@ -283,8 +283,8 @@ async function prepareBeforeDjClose(bench, options = {}) {
 	await enableOheAfterVept(bench);
 	await bench.set(
 		"AUX_WINDING",
-		380,
-		"Auxiliary Transformer Winding = 380 V AC",
+		10000,
+		"Auxiliary Transformer Winding (AO-CH-3 / ao-3-0) = max (10000)",
 	);
 	await bench.set("I-00", 1, "BLDJ: DJ Control Switch Armed");
 }
@@ -294,7 +294,7 @@ async function prepareBeforeDjClose(bench, options = {}) {
  * 1. Assert I-01 (BLRDJ) = 1 (non-blocking so feedback stays well within the 2.0s window)
  * 2. Verify O-00 (DJ Coil) = 1 and O-01 (C118) = 1
  * 3. Immediately set DJ_FB = 1 (I-35 V2 / I-60 V3) and I-63 = 0 (C118 N/C opened)
- * 4. Release I-01 = 0, assert CHBA (I-71), optional MCP (I-18), and ARNO_BUS = 380V
+ * 4. Release I-01 = 0, assert CHBA (I-71), optional MCP (I-18), and ARNO_BUS = 10000
  * 5. Verify O-01 (C118) de-energizes (0), restore I-63 = 1 (C118 N/C closed), verify O-28 (LSDJ) = 0
  *
  * @param {object} bench
@@ -335,7 +335,11 @@ async function executeDjCloseHandshake(bench, options = {}) {
 			"I-18 (C101_3FB): Main compressor contactor closed",
 		);
 	}
-	await bench.set("ARNO_BUS", 380, "Arno Converter 3-Phase Bus = 380 V AC");
+	await bench.set(
+		"ARNO_BUS",
+		10000,
+		"Arno Converter 3-Phase Bus (AO-CH-4 / ao-4-0) = max (10000)",
+	);
 
 	// Once Arno reaches speed, MPCS de-energizes O-01 (C118) -> C118 opens -> I-63 N/C returns to 1
 	await bench.expect("O-01", 0, {

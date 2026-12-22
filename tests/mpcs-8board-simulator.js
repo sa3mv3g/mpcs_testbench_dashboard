@@ -447,7 +447,7 @@ class ModbusSimulatorCluster {
 				clearTimeout(s.djWatchdogTimer);
 				s.djWatchdogTimer = null;
 			}
-			if (arnoBus >= 300) {
+			if (arnoBus >= 5000) {
 				s.djClosed = true;
 			}
 			if (blowersOk) {

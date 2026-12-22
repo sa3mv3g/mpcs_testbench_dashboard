@@ -39,8 +39,8 @@ module.exports = {
 				);
 				await bench.set(
 					"AUX_WINDING",
-					380,
-					"Auxiliary Transformer Winding = 380 V AC",
+					10000,
+					"Auxiliary Transformer Winding (AO-CH-3 / ao-3-0) = max (10000)",
 				);
 				await bench.wait(1000);
 			},
@@ -94,8 +94,8 @@ module.exports = {
 				);
 				await bench.set(
 					"ARNO_BUS",
-					380,
-					"Arno Converter 3-Phase Bus = 380 V AC",
+					10000,
+					"Arno Converter 3-Phase Bus (AO-CH-4 / ao-4-0) = max (10000)",
 				);
 				// MPCS confirms DJ closed: de-energizes C118 starting contactor -> I-63 N/C returns to 1 -> LSDJ OFF
 				await bench.expect("O-01", 0, {
