@@ -7,8 +7,8 @@ contextBridge.exposeInMainWorld("api", {
 	openExternal: (url) => ipcRenderer.invoke("system:openExternal", url),
 
 	// Modbus API
-	connectAllDevices: (interfaceIp) =>
-		ipcRenderer.invoke("modbus:connectAll", interfaceIp),
+	connectAllDevices: (interfaceIp, options) =>
+		ipcRenderer.invoke("modbus:connectAll", interfaceIp, options),
 	disconnectAllDevices: () => ipcRenderer.invoke("modbus:disconnectAll"),
 	refreshConnections: () => ipcRenderer.invoke("modbus:refreshConnections"),
 	readRegisters: (params) => ipcRenderer.invoke("modbus:readRegisters", params),

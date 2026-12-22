@@ -796,99 +796,145 @@ ipcMain.handle("system:getNetworkInterfaces", () => {
 });
 
 // Modbus interactions
-ipcMain.handle("modbus:connectAll", async (event, interfaceIp) => {
-	log.info(
-		`[IPC] modbus:connectAll — user requested connect all using interface ${interfaceIp}`,
-	);
-
-	if (!interfaceIp) {
-		log.error("[IPC] modbus:connectAll — No interface IP provided");
-		return { success: false, error: "No network interface selected." };
-	}
-
-	activeInterfaceIp = interfaceIp;
-
-	try {
-		const discovery = new ModbusDiscovery(interfaceIp);
-
-		// Forward found devices to the renderer so the UI updates live
-		discovery.on("device-found", (device) => {
-			if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
-				mainWindow.webContents.send("discovery:device-found", device);
-			}
-		});
-
-		// Run discovery for 3 seconds
-		const discoveredDevices = await discovery.startDiscovery(3000);
+ipcMain.handle(
+	"modbus:connectAll",
+	async (event, interfaceIp, options = {}) => {
+		const isCustomIp = Boolean(options && options.isCustom);
 		log.info(
-			`[IPC] modbus:connectAll — Discovery finished, found ${discoveredDevices.length} devices.`,
+			`[IPC] modbus:connectAll — user requested connect all using interface ${interfaceIp} (isCustom=${isCustomIp})`,
 		);
 
-		if (discoveredDevices.length === 0) {
-			return {
-				success: false,
-				error: "No Modbus devices found on the selected network.",
-			};
+		if (!interfaceIp) {
+			log.error("[IPC] modbus:connectAll — No interface IP provided");
+			return { success: false, error: "No network interface selected." };
 		}
 
-		const dbDevices = await db.getDevices();
+		activeInterfaceIp = interfaceIp;
 
-		// Update database with discovery results
-		for (const dev of dbDevices) {
-			// Match DB id (1-8) with extracted Modbus id (0-7) + 1
-			const found = discoveredDevices.find((d) => d.id + 1 === dev.id);
-			if (found) {
-				// Device discovered, update its IP and port
-				dev.ip = found.ip;
-				dev.port = found.port;
-				await db.updateDevice(dev);
-				log.info(
-					`[IPC] modbus:connectAll — Updated device ${dev.id} with discovered IP ${dev.ip}:${dev.port}`,
-				);
-			} else {
-				// Device not discovered, clear its IP to prevent zombie retries
-				if (dev.ip || dev.port) {
-					log.warn(
-						`[IPC] modbus:connectAll — Device ${dev.id} not found in discovery. Clearing its IP and disconnecting.`,
-					);
-					// First disconnect the old IP cleanly if it exists
-					if (dev.ip && dev.port) {
+		try {
+			const dbDevices = await db.getDevices();
+			const candidatePorts = dbDevices
+				.filter((d) => d.ip === interfaceIp && d.port)
+				.map((d) => ({
+					id: d.id - 1,
+					port: parseInt(d.port, 10),
+					name: d.display_name,
+				}));
+
+			const discovery = new ModbusDiscovery(interfaceIp, {
+				isCustomIp,
+				candidatePorts,
+			});
+
+			// Forward found devices to the renderer so the UI updates live
+			discovery.on("device-found", (device) => {
+				if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+					mainWindow.webContents.send("discovery:device-found", device);
+				}
+			});
+
+			// Run discovery for 3 seconds (or direct TCP port probe for loopback/custom IPs)
+			const discoveredDevices = await discovery.startDiscovery(3000);
+			log.info(
+				`[IPC] modbus:connectAll — Discovery finished, found ${discoveredDevices.length} devices.`,
+			);
+
+			if (discoveredDevices.length === 0) {
+				return {
+					success: false,
+					error: "No Modbus devices found on the selected network.",
+				};
+			}
+
+			// Update database with discovery results
+			for (const dev of dbDevices) {
+				// Match DB id (1-8) with extracted Modbus id (0-7) + 1
+				const found = discoveredDevices.find((d) => d.id + 1 === dev.id);
+				if (found) {
+					// Cleanly disconnect old endpoint if IP or port changed
+					if (
+						dev.ip &&
+						dev.port &&
+						(dev.ip !== found.ip || Number(dev.port) !== Number(found.port))
+					) {
 						await modbusManager
 							.disconnect(dev.ip, dev.port)
 							.catch((e) =>
 								log.error(
-									`[IPC] modbus:connectAll — error disconnecting offline device ${dev.id}: ${e.message}`,
+									`[IPC] modbus:connectAll — error disconnecting previous endpoint ${dev.ip}:${dev.port} for device ${dev.id}: ${e.message}`,
 								),
 							);
 					}
-					dev.ip = null;
-					dev.port = null;
+					// Device discovered, update its IP and port
+					dev.ip = found.ip;
+					dev.port = found.port;
 					await db.updateDevice(dev);
+					log.info(
+						`[IPC] modbus:connectAll — Updated device ${dev.id} with discovered IP ${dev.ip}:${dev.port}`,
+					);
+				} else {
+					// Device not discovered, clear its IP to prevent zombie retries
+					if (dev.ip || dev.port) {
+						log.warn(
+							`[IPC] modbus:connectAll — Device ${dev.id} not found in discovery. Clearing its IP and disconnecting.`,
+						);
+						// First disconnect the old IP cleanly if it exists
+						if (dev.ip && dev.port) {
+							await modbusManager
+								.disconnect(dev.ip, dev.port)
+								.catch((e) =>
+									log.error(
+										`[IPC] modbus:connectAll — error disconnecting offline device ${dev.id}: ${e.message}`,
+									),
+								);
+						}
+						dev.ip = null;
+						dev.port = null;
+						await db.updateDevice(dev);
+					}
 				}
 			}
-		}
 
-		// Get the updated list of devices
-		const updatedDevices = await db.getDevices();
+			// Ensure any discovered device ID missing from device_registry is added
+			for (const found of discoveredDevices) {
+				const targetId = found.id + 1;
+				if (!dbDevices.some((dev) => dev.id === targetId)) {
+					await db.addDevice({
+						id: targetId,
+						display_name: `Controller ${targetId}`,
+						ip: found.ip,
+						port: found.port,
+						key1: 0x5555,
+						key2: 0xdddd,
+					});
+					log.info(
+						`[IPC] modbus:connectAll — Registered newly discovered device ${targetId} at ${found.ip}:${found.port}`,
+					);
+				}
+			}
 
-		// Kick off connection initialization asynchronously in the background.
-		modbusManager
-			.initDevices(updatedDevices)
-			.catch((e) =>
-				log.error("[IPC] modbus:connectAll — initDevices failed:", e),
+			// Get the updated list of devices
+			const updatedDevices = await db.getDevices();
+
+			// Kick off connection initialization asynchronously in the background.
+			modbusManager
+				.initDevices(updatedDevices)
+				.catch((e) =>
+					log.error("[IPC] modbus:connectAll — initDevices failed:", e),
+				);
+
+			isNetworkEnabled = true;
+			log.info(
+				"[IPC] modbus:connectAll — isNetworkEnabled set to true, polling loop will now execute ticks",
 			);
 
-		isNetworkEnabled = true;
-		log.info(
-			"[IPC] modbus:connectAll — isNetworkEnabled set to true, polling loop will now execute ticks",
-		);
-
-		return { success: true };
-	} catch (e) {
-		log.error("[IPC] modbus:connectAll — Discovery or Connection failed:", e);
-		return { success: false, error: `Discovery failed: ${e.message}` };
-	}
-});
+			return { success: true };
+		} catch (e) {
+			log.error("[IPC] modbus:connectAll — Discovery or Connection failed:", e);
+			return { success: false, error: `Discovery failed: ${e.message}` };
+		}
+	},
+);
 
 ipcMain.handle("modbus:disconnectAll", async () => {
 	log.info("[IPC] modbus:disconnectAll — user requested disconnect all");

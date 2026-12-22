@@ -583,6 +583,140 @@
     .btn-label-toggle:hover:not(.active) {
       background-color: #cbd5e0;
     }
+
+    /* ── Sequence Execution Toolbar & Status Layout ─────────────────── */
+    .seq-toolbar {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px 16px;
+      box-sizing: border-box;
+    }
+
+    .seq-toolbar-inputs {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      flex: 1 1 520px;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .seq-field-recipe {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 280px;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .seq-field-spec {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .seq-toolbar-label {
+      font-weight: bold;
+      font-size: 13px;
+      color: #334155;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    #seq-select {
+      flex: 1 1 180px;
+      min-width: 0;
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      padding: 8px 12px;
+      font-size: 13px;
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      background-color: #f8fafc;
+      font-weight: 500;
+      cursor: pointer;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #seq-hw-version {
+      flex: 0 0 auto;
+      min-width: 148px;
+      max-width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      font-size: 13px;
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      background-color: #f8fafc;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .seq-toolbar-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px 12px;
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .seq-debug-toggle {
+      font-size: 12px;
+      color: #475569;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .seq-toolbar-actions .action-btn {
+      margin-right: 0;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .seq-status-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      margin-bottom: 8px;
+    }
+
+    .seq-status-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 4px 16px;
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    #seq-step-count-lbl {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
   </style>
 </head>
 
@@ -606,7 +740,9 @@
   <div style="margin-bottom: 20px; padding: 10px; background-color: #e2e8f0; border-radius: 5px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
     <select id="network-interface-select" style="padding: 5px; border-radius: 4px; border: 1px solid #ccc;">
       <option value="">Select Network Interface...</option>
+      <option value="__custom__">Custom IP Address...</option>
     </select>
+    <input type="text" id="network-interface-custom-ip" placeholder="127.0.0.1" value="127.0.0.1" aria-label="Custom Network Interface IP Address" style="display: none; padding: 5px 8px; border-radius: 4px; border: 1px solid #ccc; width: 165px; max-width: 100%; box-sizing: border-box; font-family: monospace;" />
     <button class="action-btn" id="btn-network-connect" style="background-color: #28a745; color: white; border: none; border-radius: 4px;">Connect Devices</button>
     <button class="action-btn" id="btn-network-disconnect" style="background-color: #dc3545; color: white; border: none; border-radius: 4px; display: none;">Disconnect</button>
     <button class="action-btn" hidden="hidden" id="btn-network-refresh" style="background-color: #17a2b8; color: white; border: none; border-radius: 4px; display: none;">Refresh Offline Devices</button>
@@ -1593,29 +1729,33 @@
     </div>
 
     <!-- Toolbar Card -->
-    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-      <div style="display: flex; align-items: center; gap: 12px; flex: 1; min-width: 320px;">
-        <label for="seq-select" style="font-weight: bold; font-size: 13px; color: #334155;">Test Recipe:</label>
-        <select id="seq-select" style="flex: 1; padding: 8px 12px; font-size: 13px; border: 1px solid #94a3b8; border-radius: 6px; background-color: #f8fafc; font-weight: 500; cursor: pointer;">
-          <option value="">Loading test sequences...</option>
-        </select>
-        <label for="seq-hw-version" style="font-weight: bold; font-size: 13px; color: #334155;">MPCS Spec:</label>
-        <select id="seq-hw-version" style="padding: 8px 10px; font-size: 13px; border: 1px solid #94a3b8; border-radius: 6px; background-color: #f8fafc; font-weight: 600; cursor: pointer;" title="Select target MPCS hardware specification (synced with Dashboard V2/V3 toggle)">
-          <option value="">-- Select V2 / V3 --</option>
-          <option value="v2">MPCS V2 </option>
-          <option value="v3">MPCS V3</option>
-        </select>
+    <div class="seq-toolbar">
+      <div class="seq-toolbar-inputs">
+        <div class="seq-field-recipe">
+          <label for="seq-select" class="seq-toolbar-label">Test Recipe:</label>
+          <select id="seq-select">
+            <option value="">Loading test sequences...</option>
+          </select>
+        </div>
+        <div class="seq-field-spec">
+          <label for="seq-hw-version" class="seq-toolbar-label">MPCS Spec:</label>
+          <select id="seq-hw-version" title="Select target MPCS hardware specification (synced with Dashboard V2/V3 toggle)">
+            <option value="">-- Select V2 / V3 --</option>
+            <option value="v2">MPCS V2 </option>
+            <option value="v3">MPCS V3</option>
+          </select>
+        </div>
       </div>
 
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <label style="font-size: 12px; color: #475569; display: flex; align-items: center; gap: 6px; cursor: pointer;" title="Hold hardware voltages on failure for electrical multimeter inspection">
+      <div class="seq-toolbar-actions">
+        <label class="seq-debug-toggle" title="Hold hardware voltages on failure for electrical multimeter inspection">
           <input type="checkbox" id="chk-debug-freeze" style="cursor: pointer;" />
           <span>Debug Freeze on Failure</span>
         </label>
         <button class="action-btn" id="btn-start-seq" style="background-color: #16a34a; color: white; font-weight: bold; border: none; border-radius: 6px; padding: 8px 18px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; box-shadow: 0 2px 4px rgba(22,163,74,0.2);">
           <span>▶</span> Run Sequence
         </button>
-        <button class="action-btn" id="btn-stop-seq" style="display: none; background-color: #dc2626; color: white; font-weight: bold; border: none; border-radius: 6px; padding: 8px 18px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; box-shadow: 0 2px 4px rgba(220,38,38,0.2);">
+        <button class="action-btn" id="btn-stop-seq" style="display: none; background-color: #dc2626; color: white; font-weight: bold; border: none; border-radius: 6px; padding: 8px 18px; font-size: 13px; align-items: center; gap: 6px; cursor: pointer; box-shadow: 0 2px 4px rgba(220,38,38,0.2);">
           <span>⏹</span> Emergency Stop
         </button>
       </div>
@@ -1623,12 +1763,12 @@
 
     <!-- Active Run Status Banner & Progress -->
     <div id="seq-status-card" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 18px; margin-bottom: 16px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <span id="seq-verdict-badge" style="background-color: #64748b; color: white; padding: 3px 10px; border-radius: 4px; font-weight: bold; font-size: 12px; letter-spacing: 0.5px;">STANDBY</span>
+      <div class="seq-status-header">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 260px;">
+          <span id="seq-verdict-badge" style="background-color: #64748b; color: white; padding: 3px 10px; border-radius: 4px; font-weight: bold; font-size: 12px; letter-spacing: 0.5px; flex-shrink: 0;">STANDBY</span>
           <span id="seq-status-text" style="font-size: 13px; font-weight: 600; color: #1e293b;">Select a sequence and click Run Sequence</span>
         </div>
-        <div id="seq-timer-box" style="font-family: monospace; font-size: 13px; color: #475569; font-weight: bold;">
+        <div id="seq-timer-box" style="font-family: monospace; font-size: 13px; color: #475569; font-weight: bold; white-space: nowrap; flex-shrink: 0;">
           Elapsed: <span id="seq-elapsed-time">00:00.0</span>
         </div>
       </div>
@@ -1638,7 +1778,7 @@
         <div id="seq-progress-bar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #0284c7, #2563eb); transition: width 0.3s ease;"></div>
       </div>
 
-      <div style="display: flex; justify-content: space-between; font-size: 11px; color: #64748b;">
+      <div class="seq-status-meta">
         <span id="seq-step-count-lbl">Step: - / -</span>
         <span id="seq-watchdog-indicator" style="font-weight: 600; color: #0284c7; display: none;">⏱ Watchdog: <span id="seq-watchdog-text">-</span></span>
         <span id="seq-desc-lbl">Target: Locomotive Simulation</span>

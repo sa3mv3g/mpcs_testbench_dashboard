@@ -118,43 +118,133 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const controlsContainer = document.getElementById("controls-container");
 
 	// --- Global Network State ---
+	const CUSTOM_INTERFACE_VALUE = "__custom__";
+	const DEFAULT_CUSTOM_INTERFACE_IP = "127.0.0.1";
 	const networkInterfaceSelect = document.getElementById(
 		"network-interface-select",
+	);
+	const customInterfaceIpInput = document.getElementById(
+		"network-interface-custom-ip",
 	);
 	const btnConnect = document.getElementById("btn-network-connect");
 	const btnDisconnect = document.getElementById("btn-network-disconnect");
 	const btnRefresh = document.getElementById("btn-network-refresh");
 	const statusText = document.getElementById("network-status-text");
 
-	// Populate Network Interfaces
+	function isValidIpv4(ip) {
+		return /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/.test(
+			ip,
+		);
+	}
+
+	function syncCustomIpVisibility() {
+		if (!customInterfaceIpInput || !networkInterfaceSelect) return;
+		const isCustom =
+			networkInterfaceSelect.value === CUSTOM_INTERFACE_VALUE;
+		customInterfaceIpInput.style.display = isCustom ? "inline-block" : "none";
+		if (isCustom && !customInterfaceIpInput.value.trim()) {
+			customInterfaceIpInput.value = DEFAULT_CUSTOM_INTERFACE_IP;
+		}
+		if (!isCustom) {
+			customInterfaceIpInput.style.borderColor = "#ccc";
+		}
+	}
+
+	// Populate Network Interfaces (keep Custom IP option at the bottom)
 	if (networkInterfaceSelect && window.api.getNetworkInterfaces) {
 		const interfaces = await window.api.getNetworkInterfaces();
+		const customOption = networkInterfaceSelect.querySelector(
+			`option[value="${CUSTOM_INTERFACE_VALUE}"]`,
+		);
 		interfaces.forEach((iface) => {
 			const opt = document.createElement("option");
 			opt.value = iface.address;
 			opt.textContent = `${iface.name} - ${iface.address}`;
-			networkInterfaceSelect.appendChild(opt);
+			if (customOption) {
+				networkInterfaceSelect.insertBefore(opt, customOption);
+			} else {
+				networkInterfaceSelect.appendChild(opt);
+			}
+		});
+	}
+
+	if (networkInterfaceSelect) {
+		networkInterfaceSelect.addEventListener("change", () => {
+			syncCustomIpVisibility();
+			if (
+				networkInterfaceSelect.value === CUSTOM_INTERFACE_VALUE &&
+				customInterfaceIpInput
+			) {
+				customInterfaceIpInput.focus();
+			}
+		});
+		syncCustomIpVisibility();
+	}
+
+	if (customInterfaceIpInput) {
+		customInterfaceIpInput.addEventListener("input", () => {
+			customInterfaceIpInput.style.borderColor = "#ccc";
+		});
+		customInterfaceIpInput.addEventListener("keydown", (e) => {
+			if (e.key === "Enter" && btnConnect && !btnConnect.disabled) {
+				btnConnect.click();
+			}
 		});
 	}
 
 	btnConnect.addEventListener("click", async () => {
-		const interfaceIp = networkInterfaceSelect
-			? networkInterfaceSelect.value
-			: null;
-		if (!interfaceIp) {
-			window.showStatus("Please select a network interface", true);
-			return;
+		const isCustomSelected =
+			networkInterfaceSelect &&
+			networkInterfaceSelect.value === CUSTOM_INTERFACE_VALUE;
+		let interfaceIp = null;
+
+		if (isCustomSelected) {
+			const customIp = customInterfaceIpInput
+				? customInterfaceIpInput.value.trim()
+				: "";
+			if (!customIp) {
+				if (customInterfaceIpInput) {
+					customInterfaceIpInput.style.borderColor = "#dc3545";
+					customInterfaceIpInput.focus();
+				}
+				window.showStatus("Please enter a custom IP address", true);
+				return;
+			}
+			if (!isValidIpv4(customIp)) {
+				if (customInterfaceIpInput) {
+					customInterfaceIpInput.style.borderColor = "#dc3545";
+					customInterfaceIpInput.focus();
+				}
+				window.showStatus(
+					"Please enter a valid IPv4 address (e.g., 192.168.1.10)",
+					true,
+				);
+				return;
+			}
+			interfaceIp = customIp;
+		} else {
+			interfaceIp = networkInterfaceSelect
+				? networkInterfaceSelect.value
+				: null;
+			if (!interfaceIp) {
+				window.showStatus("Please select a network interface", true);
+				return;
+			}
 		}
 
 		btnConnect.disabled = true;
-		networkInterfaceSelect.disabled = true;
+		if (networkInterfaceSelect) networkInterfaceSelect.disabled = true;
+		if (customInterfaceIpInput) customInterfaceIpInput.disabled = true;
 		statusText.textContent = "Discovering...";
 		statusText.style.color = "#17a2b8"; // Info color
 
-		const res = await window.api.connectAllDevices(interfaceIp);
+		const res = await window.api.connectAllDevices(interfaceIp, {
+			isCustom: isCustomSelected,
+		});
 		if (res && res.success) {
 			btnConnect.style.display = "none";
 			if (networkInterfaceSelect) networkInterfaceSelect.style.display = "none";
+			if (customInterfaceIpInput) customInterfaceIpInput.style.display = "none";
 			btnDisconnect.style.display = "inline-block";
 			btnRefresh.style.display = "inline-block";
 			btnConnect.disabled = false;
@@ -172,7 +262,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 				res && res.error ? `Error: ${res.error}` : "Error Connecting";
 			statusText.style.color = "#dc3545"; // Red
 			btnConnect.disabled = false;
-			networkInterfaceSelect.disabled = false;
+			if (networkInterfaceSelect) networkInterfaceSelect.disabled = false;
+			if (customInterfaceIpInput) customInterfaceIpInput.disabled = false;
 		}
 	});
 
@@ -186,6 +277,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (networkInterfaceSelect) {
 				networkInterfaceSelect.style.display = "inline-block";
 				networkInterfaceSelect.disabled = false;
+			}
+			if (customInterfaceIpInput) {
+				customInterfaceIpInput.disabled = false;
+				syncCustomIpVisibility();
 			}
 			btnDisconnect.disabled = false;
 			statusText.textContent = "Disconnected";
