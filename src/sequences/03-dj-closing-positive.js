@@ -3,7 +3,7 @@
  * Source: CAMTECH §13.0 (O0/O4 & O1) & On-Floor V2 Technician Procedure
  */
 
-const { applyPreBootPresets } = require("./common-presets");
+const { applyPreBootPresets, enableOheAfterVept } = require("./common-presets");
 
 module.exports = {
 	id: "TC-03",
@@ -18,11 +18,10 @@ module.exports = {
 			name: "1. Baseline Preconditions: Cab Active, Panto UP & HV Established",
 			run: async (bench) => {
 				await applyPreBootPresets(bench);
-				await bench.set("BATTERY_VOLTAGE", 110, "Battery = 110V DC");
 				await bench.set("I-48", 1, "BL Key = High");
 				await bench.set("I-72", 1, "BL1 (Cab-1) = High");
 				await bench.set("I-05", 1, "ZPT1_2: Pantograph 1 UP");
-				await bench.set("OHE_CATENARY", 25, "OHE Catenary = 25 kV AC");
+				await enableOheAfterVept(bench);
 				await bench.set("AUX_WINDING", 380, "Aux Winding = 380 V AC");
 				await bench.wait(500);
 			},

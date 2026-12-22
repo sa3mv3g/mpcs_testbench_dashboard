@@ -97,14 +97,39 @@ describe("Action Sequence Engine Test Suite", () => {
 			});
 		});
 
-		test("Resolves analog aliases (Battery, Catenary, Arno, TM)", () => {
-			const batt = resolveSignal("BATTERY_VOLTAGE");
-			expect(batt.type).toBe("analog-out");
-			expect(batt.guiId).toBe("ao-1-0");
+		test("Resolves analog & amplifier control aliases (OHE 110VAC on ao-1-0, EN_AMP_1 on Coil 32)", () => {
+			const ohe = resolveSignal("OHE_CATENARY");
+			expect(ohe).toEqual({
+				tag: "OHE_CATENARY",
+				type: "analog-out",
+				devId: 1,
+				address: 0,
+				guiId: "ao-1-0",
+				unit: "raw (110V AC)",
+			});
 
-			const cat = resolveSignal("OHE_CATENARY");
-			expect(cat.type).toBe("analog-out");
-			expect(cat.guiId).toBe("ao-2-0");
+			const ao1 = resolveSignal("AO_CH_1");
+			expect(ao1.devId).toBe(1);
+			expect(ao1.address).toBe(0);
+			expect(ao1.guiId).toBe("ao-1-0");
+
+			const enAmp = resolveSignal("EN_AMP_1");
+			expect(enAmp).toEqual({
+				tag: "EN_AMP_1",
+				type: "control",
+				devId: 1,
+				address: 32,
+				guiId: "en_amp-1",
+			});
+
+			const enAmpDirect = resolveSignal("en_amp-1");
+			expect(enAmpDirect).toEqual({
+				tag: "EN_AMP_1",
+				type: "control",
+				devId: 1,
+				address: 32,
+				guiId: "en_amp-1",
+			});
 		});
 
 		test("Throws on invalid signal format", () => {
@@ -309,6 +334,55 @@ describe("Action Sequence Engine Test Suite", () => {
 			await expect(harness.expect("O-00", 1, { within: 150 })).rejects.toThrow(
 				AssertionError,
 			);
+		});
+
+		test("expectAny() resolves when either O-02 or O-03 reaches target and throws on timeout", async () => {
+			// O-03 (di-1-16) energized while O-02 (di-1-22) is 0
+			mockCache["di-1-22"] = { processValue: 0 };
+			mockCache["di-1-16"] = { processValue: 1 };
+
+			const res = await harness.expectAny(["O-02", "O-03"], 1, { within: 500 });
+			expect(res.passed).toBe(true);
+			expect(res.matchedSignal).toBe("O-03");
+
+			mockCache["di-1-16"] = { processValue: 0 };
+			await expect(
+				harness.expectAny(["O-02", "O-03"], 1, { within: 120 }),
+			).rejects.toThrow(AssertionError);
+		});
+
+		test("teardown() de-energizes analog-out (ao-1-0) BEFORE control (EN_AMP_1) BEFORE digital outputs", async () => {
+			await harness.set("I-05", 1);
+			await harness.set("EN_AMP_1", 1);
+			await harness.set("OHE_CATENARY", 10000);
+			expect(harness.energizedSignals.size).toBe(3);
+
+			written = []; // Clear
+			await harness.teardown();
+
+			expect(written).toHaveLength(3);
+			// 1st: analog-out ao-1-0 -> 0
+			expect(written[0]).toMatchObject({
+				fc: "writeRegister",
+				unitId: 1,
+				address: 0,
+				value: 0,
+			});
+			// 2nd: control en_amp-1 (Coil 32) -> 0
+			expect(written[1]).toMatchObject({
+				fc: "writeCoil",
+				unitId: 1,
+				address: 32,
+				value: 0,
+			});
+			// 3rd: stimulus I-05 -> 0
+			expect(written[2]).toMatchObject({
+				fc: "writeCoil",
+				unitId: 1,
+				address: 5,
+				value: 0,
+			});
+			expect(harness.energizedSignals.size).toBe(0);
 		});
 
 		test("teardown() drives all energized signals back to 0", async () => {

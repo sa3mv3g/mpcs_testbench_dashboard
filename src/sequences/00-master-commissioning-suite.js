@@ -3,7 +3,7 @@
  * Source: Full 10-Step Master Lifecycle, docs/manuals/mpcs_test_simulation_en.md
  */
 
-const { applyPreBootPresets } = require("./common-presets");
+const { applyPreBootPresets, enableOheAfterVept } = require("./common-presets");
 
 module.exports = {
 	id: "TS-00",
@@ -18,7 +18,6 @@ module.exports = {
 			name: "Step 1: Cab-1 Activation & Baseline Health Check",
 			run: async (bench) => {
 				await applyPreBootPresets(bench);
-				await bench.set("BATTERY_VOLTAGE", 110, "Battery = 110V DC");
 				await bench.set("I-48", 1, "BL Key = High");
 				await bench.set("I-72", 1, "BL1 = High");
 				await bench.expect("O-28", 1, {
@@ -32,17 +31,12 @@ module.exports = {
 			name: "Step 2: Pantograph Raising & Catenary Interlock",
 			run: async (bench) => {
 				await bench.set("I-05", 1, "ZPT1_2: Pantograph 1 Raise");
-				await bench.expect("O-02", 1, {
-					within: 2000,
-					desc: "O-02 (VEPT1) solenoid valve energized",
-				});
-				// Immediate feedback within 1.0s:
+				await enableOheAfterVept(bench);
 				await bench.set(
 					"I-63",
 					1,
 					"I-63 (QCON): Arno initial no-volt interlock",
 				);
-				await bench.set("OHE_CATENARY", 25, "OHE Catenary = 25 kV AC");
 				await bench.set(
 					"AUX_WINDING",
 					380,

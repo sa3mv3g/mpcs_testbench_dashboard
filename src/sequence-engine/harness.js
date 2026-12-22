@@ -264,6 +264,94 @@ class TestbenchHarness {
 	}
 
 	/**
+	 * Assert that ANY of the given Response Signals (O-xx) achieves expectedValue within timeoutMs.
+	 * Useful for pantograph electrovalves where either O-02 (VEPT1) or O-03 (VEPT2) energizes.
+	 *
+	 * @param {string[]} signalTags - E.g. ["O-02", "O-03"]
+	 * @param {number|boolean} expectedValue - Expected state (1 or 0)
+	 * @param {Object} options - { within: number, desc?: string, pollIntervalMs?: number }
+	 */
+	async expectAny(signalTags, expectedValue, options = {}) {
+		this._checkAbort();
+		if (!Array.isArray(signalTags) || signalTags.length === 0) {
+			throw new Error("expectAny requires a non-empty array of signal tags");
+		}
+		const timeoutMs = options.within || 2000;
+		const desc = options.desc || "";
+		const pollInterval = options.pollIntervalMs || 50;
+		const expectedNum =
+			typeof expectedValue === "boolean"
+				? expectedValue
+					? 1
+					: 0
+				: Number(expectedValue);
+
+		const targets = signalTags.map((tag) => ({
+			signalTag: tag,
+			target: resolveSignal(tag, this.hardwareVersion),
+		}));
+		const label = signalTags.join(" | ");
+		const startTime = Date.now();
+
+		this.log(
+			`EXPECT ANY: Awaiting (${label}) == ${expectedNum} (within ${timeoutMs}ms)${desc ? ` [${desc}]` : ""}`,
+		);
+
+		while (Date.now() - startTime <= timeoutMs) {
+			this._checkAbort();
+			for (const { signalTag, target } of targets) {
+				const cached = this.latestIndicatorState[target.guiId];
+				const currentVal = cached
+					? cached.processValue != null
+						? Number(cached.processValue)
+						: null
+					: null;
+				if (currentVal === expectedNum) {
+					const elapsed = Date.now() - startTime;
+					this.log(`PASS: ${signalTag} reached ${expectedNum} in ${elapsed}ms`);
+					return {
+						passed: true,
+						elapsed,
+						matchedSignal: signalTag,
+						value: currentVal,
+					};
+				}
+			}
+
+			const elapsed = Date.now() - startTime;
+			this.onStepProgress({
+				type: "expect-waiting",
+				signalTag: label,
+				expectedValue: expectedNum,
+				currentValue: null,
+				elapsed,
+				timeoutMs,
+			});
+
+			await new Promise((resolve) => setTimeout(resolve, pollInterval));
+		}
+
+		const totalElapsed = Date.now() - startTime;
+		const snapshot = targets
+			.map(({ signalTag, target }) => {
+				const c = this.latestIndicatorState[target.guiId];
+				return `${signalTag}=${c ? c.processValue : "UNKNOWN"}`;
+			})
+			.join(", ");
+		const errorMsg = `EXPECT ANY FAILED: None of (${label}) reached ${expectedNum} within ${timeoutMs}ms (${snapshot}, elapsed: ${totalElapsed}ms)${desc ? ` [${desc}]` : ""}`;
+		this.log(`FAIL: ${errorMsg}`);
+
+		throw new AssertionError(errorMsg, {
+			signalTag: label,
+			expectedValue: expectedNum,
+			actualValue: snapshot,
+			timeoutMs,
+			elapsedMs: totalElapsed,
+			desc,
+		});
+	}
+
+	/**
 	 * Synchronous custom assertion helper.
 	 */
 	assert(condition, failureMessage) {
@@ -287,13 +375,24 @@ class TestbenchHarness {
 
 	/**
 	 * Post-Sequence Safe Teardown Protocol (ADR 0003)
-	 * Drives all energized stimulus signals back to 0V / Default State.
+	 * Drives all energized stimulus, analog, and control signals back to 0V / Default State.
+	 * Safe de-energization order:
+	 *   1. analog-out (e.g. AO-CH-1 / 110VAC OHE) ramped to 0 FIRST
+	 *   2. control (e.g. EN_AMP_1 / 1 EN amplifier switch) disabled SECOND
+	 *   3. stimulus (digital inputs I-xx) driven to 0 LAST
 	 */
 	async teardown() {
 		this.log(
-			"Executing Post-Sequence Safe Teardown (resetting energized signals to 0)...",
+			"Executing Post-Sequence Safe Teardown (analog -> amp enable -> digital outputs to 0)...",
 		);
-		const tags = Array.from(this.energizedSignals.keys());
+		const typeOrder = { "analog-out": 0, control: 1, stimulus: 2 };
+		const tags = Array.from(this.energizedSignals.entries())
+			.sort(([, a], [, b]) => {
+				const pa = typeOrder[a.target.type] ?? 3;
+				const pb = typeOrder[b.target.type] ?? 3;
+				return pa - pb;
+			})
+			.map(([tag]) => tag);
 
 		for (const tag of tags) {
 			if (!this.energizedSignals.has(tag)) continue;

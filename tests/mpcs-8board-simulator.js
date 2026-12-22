@@ -294,10 +294,13 @@ class ModbusSimulatorCluster {
 		};
 
 		const cabActive =
-			Boolean(b1 && b1.holdingRegisters[0] >= 100) &&
 			cluster._getCoilBit(48) &&
 			cluster._getCoilBit(72) &&
 			hasCabRedundantMatch();
+
+		const ohePresent = Boolean(
+			b1 && b1.coils[32] && b1.holdingRegisters[0] >= 5000,
+		);
 
 		const safetyHealthy =
 			cluster._getCoilBit(49) &&
@@ -341,16 +344,18 @@ class ModbusSimulatorCluster {
 			s.lineContactorsLatched = false;
 			s.vcdWarnActive = false;
 			s.vcdPenaltyTripped = false;
-			for (const o of [0, 1, 2, 10, 26, 27, 28, 77, 79]) {
+			for (const o of [0, 1, 2, 3, 10, 26, 27, 28, 77, 79]) {
 				cluster._setMpcsOutput(o, 0);
 			}
 			return;
 		}
 
-		// 1. Pantograph Electrovalve (O-02 VEPT1) — requires BV=0 (not earthed)
-		const pantoCmd =
-			(cluster._getCoilBit(5) || cluster._getCoilBit(6)) && !bvOn;
-		cluster._setMpcsOutput(2, pantoCmd ? 1 : 0);
+		// 1. Pantograph Electrovalves (O-02 VEPT1 / O-03 VEPT2) — requires BV=0 (not earthed)
+		const panto1Cmd = cluster._getCoilBit(5) && !bvOn;
+		const panto2Cmd = cluster._getCoilBit(6) && !bvOn;
+		const pantoCmd = panto1Cmd || panto2Cmd;
+		cluster._setMpcsOutput(2, panto1Cmd ? 1 : 0);
+		cluster._setMpcsOutput(3, panto2Cmd ? 1 : 0);
 
 		const grAtZero =
 			cluster._getCoilBit(16) &&
@@ -382,11 +387,12 @@ class ModbusSimulatorCluster {
 				s.vcdPenaltyTripped = false;
 			}
 
-			// DJ Closing Command via BLRDJ (I-01) while BLDJ (I-00), Panto, GR-0, and C118 N/C (I-63=1) are ready
+			// DJ Closing Command via BLRDJ (I-01) while BLDJ (I-00), Panto, OHE 110VAC, GR-0, and C118 N/C (I-63=1) are ready
 			if (
 				bldjOn &&
 				bprdjOn &&
 				pantoCmd &&
+				ohePresent &&
 				grAtZero &&
 				blowerContactorsOpen &&
 				!s.djWatchdogTripped &&
@@ -474,6 +480,7 @@ class ModbusSimulatorCluster {
 		const djCoilOn =
 			s.djLatched &&
 			safetyHealthy &&
+			ohePresent &&
 			!s.djWatchdogTripped &&
 			!s.q118Tripped &&
 			!s.vcdPenaltyTripped;
@@ -489,7 +496,6 @@ class ModbusSimulatorCluster {
 			if (s.tc01DelayTimer) clearTimeout(s.tc01DelayTimer);
 			s.tc01DelayTimer = setTimeout(() => {
 				const stillCab =
-					Boolean(b1 && b1.holdingRegisters[0] >= 100) &&
 					cluster._getCoilBit(48) &&
 					cluster._getCoilBit(72) &&
 					hasCabRedundantMatch();

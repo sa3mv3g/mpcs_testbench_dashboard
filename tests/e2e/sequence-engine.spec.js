@@ -270,28 +270,23 @@ test.describe("Sequence Engine E2E Tests", () => {
 		// Verify live UI progress/step logs
 		const stepLogContent = await window.locator("#seq-log-box").textContent();
 		expect(stepLogContent).toContain(
-			">>> START STEP 1/4: 1. Apply 21 Pre-Boot Baseline Presets",
+			">>> START STEP 1/3: 1. Apply 21 Pre-Boot Baseline Presets",
 		);
 		expect(stepLogContent).toContain(
-			">>> START STEP 2/4: 2. Set Control Battery Voltage to 110 V DC",
+			">>> START STEP 2/3: 2. Engage BL Master Key and Cab 1 Switch",
 		);
 		expect(stepLogContent).toContain(
-			">>> START STEP 3/4: 3. Engage BL Master Key and Cab 1 Switch",
-		);
-		expect(stepLogContent).toContain(
-			">>> START STEP 4/4: 4. Verify MPCS Boots with Red LSDJ Lamp Lit",
+			">>> START STEP 3/3: 3. Verify MPCS Boots with Red LSDJ Lamp Lit",
 		);
 
-		// Verify specific Modbus writes in history for TC-01 (V2)
-		const batteryVoltageInfo = ANALOG_SIGNAL_ALIASES.BATTERY_VOLTAGE;
-		const batteryWrites = simulatorCluster.getWriteHistory(
-			batteryVoltageInfo.devId,
-			batteryVoltageInfo.addr,
-		);
-		expect(batteryWrites.some((w) => w.value === 110)).toBe(true);
-		expect(batteryWrites.some((w) => w.value === 0)).toBe(true);
+		// Verify 110VAC OHE (ao-1-0 & en_amp-1 Coil 32) remained OFF during Cab Activation (before ZPT)
+		const oheInfo = ANALOG_SIGNAL_ALIASES.OHE_CATENARY;
+		expect(
+			simulatorCluster.getHoldingRegister(oheInfo.devId, oheInfo.addr),
+		).toBe(0);
+		expect(simulatorCluster.getCoil(1, 32)).toBe(false);
 
-		// Step 3: Engage BL Master Key (I-48 -> Board 4, Coil 0) + V2 Redundant Twin (I-108 -> Board 7, Coil 12)
+		// Step 2: Engage BL Master Key (I-48 -> Board 4, Coil 0) + V2 Redundant Twin (I-108 -> Board 7, Coil 12)
 		const i48Writes = simulatorCluster.getWriteHistory(4, 0);
 		expect(i48Writes.some((w) => Boolean(w.value) === true)).toBe(true);
 		const i108RdtWrites = simulatorCluster.getWriteHistory(7, 12);
@@ -301,16 +296,13 @@ test.describe("Sequence Engine E2E Tests", () => {
 		const i105QlmRdtWrites = simulatorCluster.getWriteHistory(7, 9);
 		expect(i105QlmRdtWrites.some((w) => Boolean(w.value) === true)).toBe(true);
 
-		// Step 3: Cab 1 Switch (I-72 -> Board 5, Coil 8)
+		// Step 2: Cab 1 Switch (I-72 -> Board 5, Coil 8)
 		const i72Writes = simulatorCluster.getWriteHistory(5, 8);
 		expect(i72Writes.some((w) => Boolean(w.value) === true)).toBe(true);
 
 		// Verify all relevant coils/registers (including Card 7 twins) are de-energized after safe teardown
 		expect(
-			simulatorCluster.getHoldingRegister(
-				batteryVoltageInfo.devId,
-				batteryVoltageInfo.addr,
-			),
+			simulatorCluster.getHoldingRegister(oheInfo.devId, oheInfo.addr),
 		).toBe(0);
 		expect(simulatorCluster.getCoil(4, 0)).toBe(false); // I-48
 		expect(simulatorCluster.getCoil(7, 12)).toBe(false); // I-108 (V2 BL RDT)
@@ -617,6 +609,18 @@ test.describe("Sequence Engine E2E Tests", () => {
 					tc.expectedWrite.addr,
 				),
 			).toBe(false);
+
+			// For pantograph & DJ sequences, verify 1 EN (Coil 32) and 110VAC OHE (HR 0 = 10000) were enabled & torn down
+			expect(
+				simulatorCluster
+					.getWriteHistory(1, 32)
+					.some((w) => Boolean(w.value) === true),
+			).toBe(true);
+			expect(
+				simulatorCluster.getWriteHistory(1, 0).some((w) => w.value === 10000),
+			).toBe(true);
+			expect(simulatorCluster.getCoil(1, 32)).toBe(false);
+			expect(simulatorCluster.getHoldingRegister(1, 0)).toBe(0);
 		});
 	}
 

@@ -11,14 +11,13 @@ module.exports = {
 	type: "positive",
 	category: "Operational Sequences",
 	description:
-		"Raises pantograph 1 (ZPT1_2), confirms VEPT1 electrovalve output, and injects I-63 no-volt interlock within 1.0 second.",
+		"Raises pantograph 1 (ZPT1_2), confirms VEPT1/VEPT2 electrovalve (O-02/O-03), enables 1 EN + 110VAC OHE (ao-1-0=10000), and verifies I-63 interlock.",
 	estimatedDurationMs: 6000,
 	steps: [
 		{
 			name: "1. Baseline Preconditions & Cab Activation",
 			run: async (bench) => {
 				await applyPreBootPresets(bench);
-				await bench.set("BATTERY_VOLTAGE", 110, "Battery = 110V");
 				await bench.set("I-48", 1, "BL Key = High");
 				await bench.set("I-72", 1, "BL1 = High");
 				await bench.wait(1000);
@@ -31,29 +30,36 @@ module.exports = {
 			},
 		},
 		{
-			name: "3. Verify Pantograph Electrovalve Output (VEPT1)",
+			name: "3. Verify Pantograph Electrovalve Output (O-02 VEPT1 / O-03 VEPT2)",
 			run: async (bench) => {
-				await bench.expect("O-02", 1, {
+				await bench.expectAny(["O-02", "O-03"], 1, {
 					within: 2000,
-					desc: "O-02 (VEPT1) solenoid coil energized",
+					desc: "O-02 (VEPT1) or O-03 (VEPT2) solenoid coil energized",
 				});
 			},
 		},
 		{
-			name: "4. Inject C118 N/C / QCON Feedback (< 1.0s) & Catenary Voltage",
+			name: "4. Enable 110VAC OHE (1 EN + AO-CH-1=10000) & Verify C118 N/C Feedback",
 			run: async (bench) => {
-				// Immediate feedback within 1.0s of O-02
 				await bench.set(
-					"I-63",
+					"EN_AMP_1",
 					1,
-					"I-63 (C118 N/C / QCON): Initial converter no-volt feedback",
+					"1 EN (en_amp-1, Coil 32): Enable 110V AC amplifier",
 				);
-				// Set analog catenary voltage
-				await bench.set("OHE_CATENARY", 25, "OHE Catenary Voltage = 25 kV AC");
+				await bench.set(
+					"OHE_CATENARY",
+					10000,
+					"110VAC (AO-CH-1 / ao-1-0): OHE voltage enabled at max (10000)",
+				);
 				await bench.set(
 					"AUX_WINDING",
 					380,
 					"Auxiliary Transformer Winding = 380 V AC",
+				);
+				await bench.set(
+					"I-63",
+					1,
+					"I-63 (C118 N/C / QCON): Initial converter no-volt feedback",
 				);
 			},
 		},

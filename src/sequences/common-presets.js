@@ -196,16 +196,37 @@ async function applyPreBootPresets(bench) {
 }
 
 /**
+ * Waits for either pantograph electrovalve O-02 (VEPT1) or O-03 (VEPT2) to energize,
+ * then enables the 110V AC amplifier switch (EN_AMP_1 / Coil 32) and sets AO-CH-1 (ao-1-0)
+ * to max (10000) so OHE voltage is supplied to the MPCS SCU.
+ */
+async function enableOheAfterVept(bench) {
+	await bench.expectAny(["O-02", "O-03"], 1, {
+		within: 2000,
+		desc: "O-02 (VEPT1) or O-03 (VEPT2) pantograph electrovalve energized",
+	});
+	await bench.set(
+		"EN_AMP_1",
+		1,
+		"1 EN (en_amp-1, Coil 32): Enable 110V AC amplifier",
+	);
+	await bench.set(
+		"OHE_CATENARY",
+		10000,
+		"110VAC (AO-CH-1 / ao-1-0): OHE voltage enabled at max (10000)",
+	);
+}
+
+/**
  * Brings the testbench up to the "Before DJ-Close" state:
- * Cold Pre-Boot + Cab-1 Active (BL, BL1, 110V) + Pantograph Raised (ZPT1_2, 25kV, 380V) + BLDJ Armed (I-00=1).
+ * Cold Pre-Boot + Cab-1 Active (BL, BL1) + Pantograph Raised (ZPT1_2 -> O-02/O-03 -> 1 EN + AO-CH-1=10000) + BLDJ Armed (I-00=1).
  */
 async function prepareBeforeDjClose(bench) {
 	await applyPreBootPresets(bench);
-	await bench.set("BATTERY_VOLTAGE", 110, "Battery = 110V DC");
 	await bench.set("I-48", 1, "BL Key = High");
 	await bench.set("I-72", 1, "BL1 (Cab-1) = High");
 	await bench.set("I-05", 1, "ZPT1_2: Pantograph 1 Raised");
-	await bench.set("OHE_CATENARY", 25, "OHE Catenary = 25 kV AC");
+	await enableOheAfterVept(bench);
 	await bench.set(
 		"AUX_WINDING",
 		380,
@@ -280,6 +301,7 @@ async function executeDjCloseHandshake(bench, options = {}) {
 
 module.exports = {
 	applyPreBootPresets,
+	enableOheAfterVept,
 	prepareBeforeDjClose,
 	executeDjCloseHandshake,
 };

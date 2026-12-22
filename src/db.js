@@ -533,6 +533,7 @@ for (let i = 1; i <= 8; i++) {
 	}
 }
 ALL_OUTPUT_GUI_IDS.push(
+	"en_amp-1",
 	"ao-1-0",
 	"ao-2-0",
 	"ao-3-0",

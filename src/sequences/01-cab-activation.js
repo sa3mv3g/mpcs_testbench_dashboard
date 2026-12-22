@@ -11,7 +11,7 @@ module.exports = {
 	type: "positive",
 	category: "Operational Sequences",
 	description:
-		"Asserts the 21 pre-boot safety presets, sets battery voltage to 110V DC, and activates Cab 1 with BL Key and BL1.",
+		"Asserts the pre-boot safety presets and activates Cab 1 with BL Key and BL1 (keeping 110VAC OHE off until pantograph raise).",
 	estimatedDurationMs: 4000,
 	steps: [
 		{
@@ -21,24 +21,14 @@ module.exports = {
 			},
 		},
 		{
-			name: "2. Set Control Battery Voltage to 110 V DC",
-			run: async (bench) => {
-				await bench.set(
-					"BATTERY_VOLTAGE",
-					110,
-					"Control battery voltage pot = 110V DC",
-				);
-			},
-		},
-		{
-			name: "3. Engage BL Master Key and Cab 1 Switch",
+			name: "2. Engage BL Master Key and Cab 1 Switch",
 			run: async (bench) => {
 				await bench.set("I-48", 1, "BL Key: Master cab control key unlocked");
 				await bench.set("I-72", 1, "BL1: Cab-1 activation switch turned ON");
 			},
 		},
 		{
-			name: "4. Verify MPCS Boots with Red LSDJ Lamp Lit",
+			name: "3. Verify MPCS Boots with Red LSDJ Lamp Lit",
 			run: async (bench) => {
 				// MPCS boots, confirms DJ is open by illuminating red LSDJ lamp (O-28)
 				await bench.expect("O-28", 1, {

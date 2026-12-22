@@ -33,23 +33,34 @@ const DI_ADDR_TO_POS = {
 };
 
 /**
- * Standard Analog Potentiometer & Voltage Signal Aliases
- * Mapped to the 8 DAC controllers on the Jerry Testbench
+ * Standard Analog Output Signal Aliases
+ * Mapped to the physical Jerry Testbench DAC channels:
+ * - Device 1, HR 0 (ao-1-0): 110VAC (AO-CH-1) -> OHE voltage (raw 0-10000, max = 10000)
+ * - Device 2, HR 0 (ao-2-0): 5A AC  (AO-CH-2)
+ * - Device 3, HR 0 (ao-3-0): 4-20mA (AO-CH-3)
+ * - Device 4, HR 0 (ao-4-0): 0-10V  (AO-CH-4)
  */
 const ANALOG_SIGNAL_ALIASES = {
-	BATTERY_VOLTAGE: {
+	OHE_CATENARY: {
 		devId: 1,
 		addr: 0,
 		guiId: "ao-1-0",
-		defaultVal: 110,
-		unit: "V DC",
+		defaultVal: 10000,
+		unit: "raw (110V AC)",
 	},
-	OHE_CATENARY: {
+	AO_CH_1: {
+		devId: 1,
+		addr: 0,
+		guiId: "ao-1-0",
+		defaultVal: 10000,
+		unit: "raw (110V AC)",
+	},
+	AO_CH_2: {
 		devId: 2,
 		addr: 0,
 		guiId: "ao-2-0",
-		defaultVal: 25,
-		unit: "kV AC",
+		defaultVal: 0,
+		unit: "raw (5A AC)",
 	},
 	AUX_WINDING: {
 		devId: 3,
@@ -71,6 +82,23 @@ const ANALOG_SIGNAL_ALIASES = {
 		guiId: "ao-5-0",
 		defaultVal: 100,
 		unit: "V DC",
+	},
+};
+
+/**
+ * Hardware Amplifier / Auxiliary Control Coil Aliases
+ * - EN_AMP_1 (en_amp-1): Device 1, Coil 32 — enables the 110V AC (AO-CH-1) output amplifier
+ */
+const CONTROL_SIGNAL_ALIASES = {
+	EN_AMP_1: {
+		devId: 1,
+		addr: 32,
+		guiId: "en_amp-1",
+	},
+	OHE_110VAC_EN: {
+		devId: 1,
+		addr: 32,
+		guiId: "en_amp-1",
 	},
 };
 
@@ -261,7 +289,31 @@ function resolveSignal(signal, hardwareVersion) {
 		};
 	}
 
-	// Check analog aliases first
+	// Check hardware control aliases (e.g. EN_AMP_1 / en_amp-1)
+	if (CONTROL_SIGNAL_ALIASES[normalized]) {
+		const entry = CONTROL_SIGNAL_ALIASES[normalized];
+		return {
+			tag: normalized,
+			type: "control",
+			devId: entry.devId,
+			address: entry.addr,
+			guiId: entry.guiId,
+		};
+	}
+
+	const enAmpMatch = signal.match(/^en_amp-(\d+)$/i);
+	if (enAmpMatch) {
+		const devId = parseInt(enAmpMatch[1], 10);
+		return {
+			tag: `EN_AMP_${devId}`,
+			type: "control",
+			devId,
+			address: 32,
+			guiId: signal.toLowerCase(),
+		};
+	}
+
+	// Check analog aliases
 	if (ANALOG_SIGNAL_ALIASES[normalized]) {
 		const entry = ANALOG_SIGNAL_ALIASES[normalized];
 		return {
@@ -378,6 +430,7 @@ function resolveSignal(signal, hardwareVersion) {
 module.exports = {
 	resolveSignal,
 	ANALOG_SIGNAL_ALIASES,
+	CONTROL_SIGNAL_ALIASES,
 	DI_POS_TO_ADDR,
 	DI_ADDR_TO_POS,
 	REDUNDANT_INPUT_PAIRS,
