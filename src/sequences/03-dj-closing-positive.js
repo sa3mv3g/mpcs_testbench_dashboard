@@ -72,6 +72,11 @@ module.exports = {
 					"I-71 (CHBA): Auxiliary battery charger healthy",
 				);
 				await bench.set(
+					"I-64",
+					1,
+					"I-64",
+				);
+				await bench.set(
 					"I-18",
 					1,
 					"I-18 (C101_3 FB): Compressor contactor closed",
