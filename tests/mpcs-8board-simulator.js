@@ -225,6 +225,8 @@ class ModbusSimulatorCluster {
 			const port = basePort + i;
 			this.boards.set(boardId, new ModbusBoard(boardId, port));
 		}
+		// O-01 (C118) is active-low: idle / de-energized state is 1
+		this._setMpcsOutput(1, 1);
 		this.setReactiveLogic(this._defaultReactiveLogic);
 	}
 
@@ -344,9 +346,11 @@ class ModbusSimulatorCluster {
 			s.lineContactorsLatched = false;
 			s.vcdWarnActive = false;
 			s.vcdPenaltyTripped = false;
-			for (const o of [0, 1, 2, 3, 10, 26, 27, 28, 77, 79]) {
+			for (const o of [0, 2, 3, 10, 26, 27, 28, 77, 79]) {
 				cluster._setMpcsOutput(o, 0);
 			}
+			// O-01 (C118) is active-low: de-energized = 1
+			cluster._setMpcsOutput(1, 1);
 			return;
 		}
 
@@ -414,7 +418,7 @@ class ModbusSimulatorCluster {
 							s.c118ClosedConfirmed = false;
 							s.djClosed = false;
 							cluster._setMpcsOutput(0, 0);
-							cluster._setMpcsOutput(1, 0);
+							cluster._setMpcsOutput(1, 1);
 							cluster._setMpcsOutput(28, 1);
 						}
 					}, 2500);
@@ -457,7 +461,7 @@ class ModbusSimulatorCluster {
 					s.q118Timer = null;
 				}
 			} else if (!s.q118Satisfied && !s.q118Timer && !s.q118Tripped) {
-				// Q118 safety timer: if no blower feedback arrives within 4.5s, trip DJ
+				// Q118 safety timer: if no blower feedback arrives within 5.6s, trip DJ
 				s.q118Timer = setTimeout(() => {
 					s.q118Timer = null;
 					const anyBlower =
@@ -470,10 +474,10 @@ class ModbusSimulatorCluster {
 						s.c118ClosedConfirmed = false;
 						s.djClosed = false;
 						cluster._setMpcsOutput(0, 0);
-						cluster._setMpcsOutput(1, 0);
+						cluster._setMpcsOutput(1, 1);
 						cluster._setMpcsOutput(28, 1);
 					}
-				}, 4500);
+				}, 5600);
 			}
 		}
 
@@ -485,8 +489,8 @@ class ModbusSimulatorCluster {
 			!s.q118Tripped &&
 			!s.vcdPenaltyTripped;
 
-		// Starting Contactor C118 (O-01) energizes together with DJ closing coil until Arno confirms up to speed
-		cluster._setMpcsOutput(1, djCoilOn && !s.djClosed ? 1 : 0);
+		// Starting Contactor C118 (O-01, active-low) energizes (= 0) with DJ closing coil until Arno confirms up to speed (= 1)
+		cluster._setMpcsOutput(1, djCoilOn && !s.djClosed ? 0 : 1);
 
 		// DJ Coil (O-00) & Red LSDJ Lamp (O-28)
 		cluster._setMpcsOutput(0, djCoilOn ? 1 : 0);

@@ -45,9 +45,9 @@ module.exports = {
 					within: 2000,
 					desc: "O-00 (DJ Coil) energized",
 				});
-				await bench.expect("O-01", 1, {
+				await bench.expect("O-01", 0, {
 					within: 2000,
-					desc: "O-01 (C118 Starting Contactor) energized",
+					desc: "O-01 (C118 Starting Contactor) energized (active-low = 0)",
 				});
 			},
 		},
@@ -95,10 +95,10 @@ module.exports = {
 		{
 			name: "5. Verify C118 De-energized, Restore I-63=1 & Verify Red LSDJ Extinguished",
 			run: async (bench) => {
-				// MPCS automatically de-energizes starting contactor O-01 once Arno reaches speed
-				await bench.expect("O-01", 0, {
+				// MPCS automatically de-energizes starting contactor O-01 (active-low -> returns to 1) once Arno reaches speed
+				await bench.expect("O-01", 1, {
 					within: 3000,
-					desc: "O-01 (C118) de-energized (Arno accelerated)",
+					desc: "O-01 (C118) de-energized (active-low = 1, Arno accelerated)",
 				});
 				// C118 physically opens -> its N/C auxiliary contact I-63 returns HIGH
 				await bench.set(
