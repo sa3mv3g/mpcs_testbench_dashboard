@@ -65,6 +65,7 @@ module.exports = {
 					0,
 					"I-63 (C118 N/C): Opened while C118 starting contactor is closed (<2.0s)",
 				);
+				await bench.wait(5000);
 				await bench.set("I-01", 0, "BLRDJ Closing Command released");
 				await bench.set(
 					"I-71",
