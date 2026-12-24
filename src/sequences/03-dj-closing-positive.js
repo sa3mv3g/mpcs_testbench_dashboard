@@ -54,18 +54,21 @@ module.exports = {
 		{
 			name: "4. Inject DJ_FB=1 & C118 N/C=0 (< 2.0s), Release BLRDJ & Bring Up Arno",
 			run: async (bench) => {
+				await bench.set(
+					"I-63",
+					0,
+					"I-63 (C118 N/C): Opened while C118 starting contactor is closed (<2.0s)",
+				);
+
 				// Within 2.0s of DJ/C118 coil pickup: DJ closes (I-35/I-60=1) and C118 N/C opens (I-63=0)
 				await bench.set(
 					"DJ_FB",
 					1,
 					"DJ_FB (I-35 V2 / I-60 V3): Main breaker auxiliary contact closed (<2.0s)",
 				);
-				await bench.set(
-					"I-63",
-					0,
-					"I-63 (C118 N/C): Opened while C118 starting contactor is closed (<2.0s)",
-				);
+
 				await bench.wait(5000);
+
 				await bench.set("I-01", 0, "BLRDJ Closing Command released");
 				await bench.set(
 					"I-71",
