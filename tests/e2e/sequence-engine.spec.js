@@ -2,6 +2,7 @@ const { _electron: electron } = require("@playwright/test");
 const { test, expect } = require("@playwright/test");
 const electronPath = require("electron");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const {
 	ModbusSimulatorCluster,
@@ -895,5 +896,148 @@ test.describe("Sequence Engine E2E Tests", () => {
 
 		// Return desired states to all-0 after test
 		await window.evaluate(() => window.api.resetAllDesiredStates());
+	});
+
+	test("should import and execute a custom sequence (.js) file via UI and handle invalid custom files", async () => {
+		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mpcs-e2e-custom-"));
+		const validCustomPath = path.join(tmpDir, "custom_sequence.js");
+		const invalidCustomPath = path.join(tmpDir, "invalid_sequence.js");
+
+		fs.writeFileSync(
+			validCustomPath,
+			`module.exports = {
+	id: "CUSTOM-E2E-01",
+	name: "Custom E2E Smoke Sequence",
+	type: "positive",
+	description: "Energizes I-00 and I-01 to verify custom sequence file execution",
+	steps: [
+		{
+			name: "Custom Step 1: Energize I-00",
+			run: async (bench) => {
+				await bench.set("I-00", 1, "Custom stimulus I-00 ON");
+			},
+		},
+		{
+			name: "Custom Step 2: Energize I-01 and dwell",
+			run: async (bench) => {
+				await bench.set("I-01", 1, "Custom stimulus I-01 ON");
+				await bench.wait(100);
+			},
+		},
+	],
+};`,
+			"utf8",
+		);
+
+		fs.writeFileSync(
+			invalidCustomPath,
+			`module.exports = { id: "BAD-CUSTOM", name: "Missing Steps" };`,
+			"utf8",
+		);
+
+		try {
+			await window.locator("#tab-sequence").click();
+			await expect(window.locator("#btn-import-custom-seq")).toBeVisible();
+
+			// 1. Stub dialog.showOpenDialog to cancel and confirm graceful no-op
+			await electronApp.evaluate(({ dialog }) => {
+				dialog.showOpenDialog = async () => ({
+					canceled: true,
+					filePaths: [],
+				});
+			});
+			await window.locator("#btn-import-custom-seq").click();
+			await expect(window.locator("#btn-import-custom-seq")).not.toBeDisabled();
+
+			// 2. Stub dialog.showOpenDialog to select the valid custom sequence file
+			await electronApp.evaluate(({ dialog }, targetPath) => {
+				dialog.showOpenDialog = async () => ({
+					canceled: false,
+					filePaths: [targetPath],
+				});
+			}, validCustomPath);
+
+			await window.locator("#btn-clear-seq-log").click();
+			await window.locator("#btn-import-custom-seq").click();
+
+			// Verify custom sequence is added under "Custom Sequences" optgroup and auto-selected
+			await expect(window.locator("#seq-select")).toHaveValue("CUSTOM-E2E-01", {
+				timeout: 5000,
+			});
+			await expect(
+				window.locator('#seq-select optgroup[label="Custom Sequences"] option'),
+			).toHaveCount(1);
+			// Built-in sequences remain available alongside custom sequence
+			expect(
+				await window.locator('#seq-select option[value="TC-01"]').count(),
+			).toBe(1);
+			await expect(window.locator("#seq-steps-tbody")).toContainText(
+				"Custom Step 1: Energize I-00",
+			);
+			await expect(window.locator("#seq-steps-tbody")).toContainText(
+				"Custom Step 2: Energize I-01 and dwell",
+			);
+			await expect(window.locator("#seq-log-box")).toContainText(
+				'[CUSTOM] Imported "CUSTOM-E2E-01: Custom E2E Smoke Sequence"',
+			);
+
+			// 3. Execute the custom sequence end-to-end against the 8-board simulator
+			const i00Before = simulatorCluster.getWriteHistory(1, 0).length;
+			const i01Before = simulatorCluster.getWriteHistory(1, 1).length;
+
+			await window.locator("#seq-hw-version").selectOption("v2");
+			simulatorCluster.expectedRedundantVersion = "v2";
+			await window.locator("#btn-start-seq").click();
+
+			if (await window.locator("#modal-test-metadata").isVisible()) {
+				await window.locator("#input-mpcs-serial").fill("TEST-MPCS-001");
+				await window.locator("#input-loco-number").fill("TEST-LOCO-001");
+				await window.locator("#input-tested-by").fill("Test Engineer");
+				await window.locator("#input-tester-id").fill("TE-001");
+				await window.locator("#btn-modal-proceed").click();
+			}
+
+			await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
+				timeout: 15000,
+			});
+
+			// Verify Modbus writes for I-00 (Board 1 Coil 0) and I-01 (Board 1 Coil 1) occurred and were safely torn down
+			const i00RunWrites = simulatorCluster
+				.getWriteHistory(1, 0)
+				.slice(i00Before);
+			const i01RunWrites = simulatorCluster
+				.getWriteHistory(1, 1)
+				.slice(i01Before);
+			expect(i00RunWrites.some((w) => Boolean(w.value) === true)).toBe(true);
+			expect(i01RunWrites.some((w) => Boolean(w.value) === true)).toBe(true);
+			expect(simulatorCluster.getCoil(1, 0)).toBe(false);
+			expect(simulatorCluster.getCoil(1, 1)).toBe(false);
+
+			// Verify run history recorded the custom sequence execution
+			await window.locator("#btn-refresh-history").click();
+			await expect(window.locator("#seq-history-tbody")).toContainText(
+				"CUSTOM-E2E-01",
+			);
+
+			// 4. Stub dialog.showOpenDialog to select an invalid custom sequence file and verify error reporting
+			await electronApp.evaluate(({ dialog }, targetPath) => {
+				dialog.showOpenDialog = async () => ({
+					canceled: false,
+					filePaths: [targetPath],
+				});
+			}, invalidCustomPath);
+
+			await window.locator("#btn-import-custom-seq").click();
+			await expect(window.locator("#seq-log-box")).toContainText(
+				"[ERROR] Custom sequence import failed:",
+			);
+			await expect(window.locator("#seq-status-text")).toContainText(
+				"Custom sequence import failed:",
+			);
+			// Previously loaded valid custom sequence remains selected
+			await expect(window.locator("#seq-select")).toHaveValue("CUSTOM-E2E-01");
+		} finally {
+			fs.rmSync(tmpDir, { recursive: true, force: true });
+		}
 	});
 });

@@ -9,6 +9,8 @@
  * - Excel Test Certificate generation
  */
 
+const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const {
 	resolveSignal,
@@ -1144,5 +1146,350 @@ describe("Action Sequence Engine Test Suite", () => {
 				sivVertWorkbook.getWorksheet("Certificate").getCell("B2").value,
 			).toBe("WAP-4 Electric Locomotive (SIV, Vertical DBR)");
 		});
+	});
+
+	describe("6. Custom Sequence File Loading & Execution", () => {
+		let tmpDir;
+
+		beforeEach(() => {
+			tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mpcs-custom-seq-"));
+		});
+
+		afterEach(() => {
+			if (tmpDir && fs.existsSync(tmpDir)) {
+				fs.rmSync(tmpDir, { recursive: true, force: true });
+			}
+		});
+
+		test("Loads, validates, preserves across loadAll(), reloads edits, and removes custom .js sequence files", () => {
+			const registry = new SequenceRegistry(
+				path.join(__dirname, "..", "src", "sequences"),
+			);
+			registry.loadAll();
+			const builtInCount = registry.list().length;
+
+			const customFile = path.join(tmpDir, "custom_sequence.js");
+			fs.writeFileSync(
+				customFile,
+				`module.exports = {
+					id: "CUSTOM-01",
+					name: "Custom Diagnostic Check",
+					description: "Verifies custom sequence loading",
+					steps: [
+						{
+							name: "Step 1: Energize I-00",
+							run: async (bench) => {
+								await bench.set("I-00", 1);
+							},
+						},
+					],
+				};`,
+				"utf8",
+			);
+
+			const loaded = registry.loadCustomFile(customFile);
+			expect(loaded).toMatchObject({
+				id: "CUSTOM-01",
+				name: "Custom Diagnostic Check",
+				type: "positive",
+				category: "Custom Sequences",
+				stepCount: 1,
+				isCustom: true,
+				customFilePath: path.resolve(customFile),
+				fileName: "custom_sequence.js",
+			});
+
+			// Available alongside built-in sequences
+			expect(registry.list().length).toBe(builtInCount + 1);
+			expect(registry.get("CUSTOM-01")).toBeDefined();
+			expect(registry.get("TC-01")).toBeDefined();
+
+			// Serializable copy omits functions while preserving custom metadata
+			const serializable = registry.getSerializable("CUSTOM-01");
+			expect(serializable.isCustom).toBe(true);
+			expect(serializable.customFilePath).toBe(path.resolve(customFile));
+			expect(serializable.steps[0].run).toBeUndefined();
+
+			// Survives loadAll() refresh
+			registry.loadAll();
+			expect(registry.get("CUSTOM-01")).toBeDefined();
+			expect(registry.list().length).toBe(builtInCount + 1);
+
+			// Reloads updated file fresh from disk (require cache busted)
+			fs.writeFileSync(
+				customFile,
+				`module.exports = {
+					id: "CUSTOM-01",
+					name: "Custom Diagnostic Check v2",
+					steps: [
+						{ name: "Step A", run: async () => {} },
+						{ name: "Step B", run: async () => {} },
+					],
+				};`,
+				"utf8",
+			);
+			const reloaded = registry.loadCustomFile(customFile);
+			expect(reloaded.name).toBe("Custom Diagnostic Check v2");
+			expect(reloaded.stepCount).toBe(2);
+
+			// Can be removed cleanly
+			expect(registry.removeCustomSequence("CUSTOM-01")).toBe(true);
+			expect(registry.get("CUSTOM-01")).toBeUndefined();
+			expect(registry.removeCustomSequence("CUSTOM-01")).toBe(false);
+		});
+
+		test("Supports custom sequences with a top-level run(bench) function", () => {
+			const registry = new SequenceRegistry(
+				path.join(__dirname, "..", "src", "sequences"),
+			);
+			registry.loadAll();
+
+			const customFile = path.join(tmpDir, "top_level_run.js");
+			fs.writeFileSync(
+				customFile,
+				`module.exports = {
+					id: "CUSTOM-RUN-01",
+					name: "Top-level Run Sequence",
+					run: async (bench) => {
+						await bench.set("I-00", 1);
+					},
+				};`,
+				"utf8",
+			);
+
+			const loaded = registry.loadCustomFile(customFile);
+			expect(loaded.id).toBe("CUSTOM-RUN-01");
+			expect(loaded.stepCount).toBe(1);
+			expect(typeof registry.get("CUSTOM-RUN-01").run).toBe("function");
+		});
+
+		test("Rejects invalid custom sequence files and built-in ID collisions", () => {
+			const registry = new SequenceRegistry(
+				path.join(__dirname, "..", "src", "sequences"),
+			);
+			registry.loadAll();
+
+			// Missing / invalid path / wrong extension
+			expect(() => registry.loadCustomFile("")).toThrow(/valid sequence file/i);
+			expect(() =>
+				registry.loadCustomFile(path.join(tmpDir, "missing.js")),
+			).toThrow(/not found/i);
+
+			const txtFile = path.join(tmpDir, "not_js.txt");
+			fs.writeFileSync(txtFile, "module.exports = {};", "utf8");
+			expect(() => registry.loadCustomFile(txtFile)).toThrow(/\.js extension/i);
+
+			// Syntax error
+			const syntaxErrFile = path.join(tmpDir, "syntax_err.js");
+			fs.writeFileSync(syntaxErrFile, "module.exports = { id: ;", "utf8");
+			expect(() => registry.loadCustomFile(syntaxErrFile)).toThrow(
+				/Failed to load custom sequence/i,
+			);
+
+			// Non-object export
+			const nonObjFile = path.join(tmpDir, "non_obj.js");
+			fs.writeFileSync(nonObjFile, 'module.exports = "invalid";', "utf8");
+			expect(() => registry.loadCustomFile(nonObjFile)).toThrow(
+				/export a sequence definition object/i,
+			);
+
+			// Missing id
+			const noIdFile = path.join(tmpDir, "no_id.js");
+			fs.writeFileSync(
+				noIdFile,
+				`module.exports = { name: "No ID", run: async () => {} };`,
+				"utf8",
+			);
+			expect(() => registry.loadCustomFile(noIdFile)).toThrow(
+				/non-empty string "id"/i,
+			);
+
+			// Empty steps array
+			const emptyStepsFile = path.join(tmpDir, "empty_steps.js");
+			fs.writeFileSync(
+				emptyStepsFile,
+				`module.exports = { id: "C-EMPTY", name: "Empty", steps: [] };`,
+				"utf8",
+			);
+			expect(() => registry.loadCustomFile(emptyStepsFile)).toThrow(
+				/non-empty "steps" array/i,
+			);
+
+			// Step missing run/fn
+			const badStepFile = path.join(tmpDir, "bad_step.js");
+			fs.writeFileSync(
+				badStepFile,
+				`module.exports = { id: "C-BADSTEP", name: "Bad Step", steps: [{ name: "No fn" }] };`,
+				"utf8",
+			);
+			expect(() => registry.loadCustomFile(badStepFile)).toThrow(
+				/executable run\(bench\) function/i,
+			);
+
+			// Missing both steps and run
+			const noExecFile = path.join(tmpDir, "no_exec.js");
+			fs.writeFileSync(
+				noExecFile,
+				`module.exports = { id: "C-NOEXEC", name: "No Exec" };`,
+				"utf8",
+			);
+			expect(() => registry.loadCustomFile(noExecFile)).toThrow(
+				/non-empty "steps" array or a top-level "run\(bench\)"/i,
+			);
+
+			// Built-in ID collision
+			const collisionFile = path.join(tmpDir, "collision.js");
+			fs.writeFileSync(
+				collisionFile,
+				`module.exports = { id: "TC-01", name: "Collision", steps: [{ name: "S1", run: async () => {} }] };`,
+				"utf8",
+			);
+			expect(() => registry.loadCustomFile(collisionFile)).toThrow(
+				/conflicts with a built-in sequence/i,
+			);
+		});
+
+		test("Executes a dynamically loaded custom sequence via SequenceRunner and tears down safely", async () => {
+			const registry = new SequenceRegistry(
+				path.join(__dirname, "..", "src", "sequences"),
+			);
+			registry.loadAll();
+
+			const customFile = path.join(tmpDir, "exec_custom.js");
+			fs.writeFileSync(
+				customFile,
+				`module.exports = {
+					id: "CUSTOM-EXEC-01",
+					name: "Custom Executable Sequence",
+					type: "positive",
+					steps: [
+						{
+							name: "Step 1: Set I-01 HIGH",
+							run: async (bench) => {
+								await bench.set("I-01", 1, "Custom stimulus I-01");
+							},
+						},
+						{
+							name: "Step 2: Verify O-00 HIGH",
+							run: async (bench) => {
+								await bench.expect("O-00", 1, { within: 500 });
+							},
+						},
+					],
+				};`,
+				"utf8",
+			);
+
+			registry.loadCustomFile(customFile);
+			const seq = registry.get("CUSTOM-EXEC-01");
+			expect(seq).toBeDefined();
+
+			const writes = [];
+			const mockCache = {};
+			const runner = new SequenceRunner({
+				directWrite: async (params) => {
+					writes.push(params);
+					if (params.unitId === 1 && params.address === 1 && params.value === 1) {
+						mockCache["di-1-23"] = { processValue: 1 }; // O-00
+					}
+					return { success: true };
+				},
+				getDeviceIp: async () => ({ ip: "127.0.0.1", port: 502 }),
+				latestIndicatorState: mockCache,
+			});
+
+			const result = await runner.start(seq, { hardwareVersion: "v2" });
+			expect(result.status).toBe("PASS");
+			expect(result.sequenceId).toBe("CUSTOM-EXEC-01");
+			expect(result.passedSteps).toBe(2);
+			expect(
+				writes.some(
+					(w) => w.fc === "writeCoil" && w.unitId === 1 && w.address === 1 && w.value === 1,
+				),
+			).toBe(true);
+			// Safe teardown cleared I-01 back to 0
+			expect(
+				writes.some(
+					(w) => w.fc === "writeCoil" && w.unitId === 1 && w.address === 1 && w.value === 0,
+				),
+			).toBe(true);
+		});
+
+		test("Loads, validates, and executes sample custom sequence dj-close.js on V2 and V3", async () => {
+			const { ModbusSimulatorCluster } = require("./mpcs-8board-simulator");
+			const registry = new SequenceRegistry(
+				path.join(__dirname, "..", "src", "sequences"),
+			);
+			registry.loadAll();
+
+			const sampleFile = path.join(__dirname, "..", "dj-close.js");
+			const summary = registry.loadCustomFile(sampleFile);
+			expect(summary).toMatchObject({
+				id: "CUSTOM-DJ-CLOSE",
+				type: "positive",
+				category: "Custom Sequences",
+				stepCount: 7,
+				isCustom: true,
+				fileName: "dj-close.js",
+				customFilePath: path.resolve(sampleFile),
+			});
+
+			const seq = registry.get("CUSTOM-DJ-CLOSE");
+			expect(seq).toBeDefined();
+
+			for (const hwVer of ["v2", "v3"]) {
+				const cluster = new ModbusSimulatorCluster(15700, 10);
+				cluster.expectedRedundantVersion = hwVer;
+				const mockCache = {};
+
+				const syncOutputsToCache = () => {
+					for (const [boardId, board] of cluster.boards.entries()) {
+						for (let addr = 16; addr < 24; addr++) {
+							mockCache[`di-${boardId}-${addr}`] = {
+								processValue: board.discreteInputs[addr] ? 1 : 0,
+							};
+						}
+					}
+				};
+				const origSetOut = cluster._setMpcsOutput.bind(cluster);
+				cluster._setMpcsOutput = (outNum, val) => {
+					origSetOut(outNum, val);
+					syncOutputsToCache();
+				};
+
+				const runner = new SequenceRunner({
+					directWrite: async ({ fc, address, value, unitId }) => {
+						const board = cluster.getBoard(unitId);
+						if (fc === "writeCoil") {
+							await board.vector.setCoil(address, value, unitId);
+						} else if (fc === "writeRegister") {
+							await board.vector.setRegister(address, value, unitId);
+						}
+						syncOutputsToCache();
+						return { success: true };
+					},
+					getDeviceIp: async () => "127.0.0.1",
+					latestIndicatorState: mockCache,
+				});
+
+				try {
+					const result = await runner.start(seq, {
+						hardwareVersion: hwVer,
+						locoType: "WAG-5",
+					});
+					expect(result.status).toBe("PASS");
+					expect(result.sequenceId).toBe("CUSTOM-DJ-CLOSE");
+					expect(result.totalSteps).toBe(7);
+					expect(result.passedSteps).toBe(7);
+					expect(result.failureReason).toBeNull();
+					// Safe teardown returned analog, amp enable, and stimulus outputs to 0
+					expect(cluster.getHoldingRegister(1, 0)).toBe(0);
+					expect(cluster.getCoil(1, 32)).toBe(false);
+					expect(cluster.getCoil(1, 0)).toBe(false);
+				} finally {
+					cluster._clearMpcsTimers();
+				}
+			}
+		}, 20000);
 	});
 });

@@ -72,6 +72,8 @@ contextBridge.exposeInMainWorld("api", {
 		),
 	listSequences: () => ipcRenderer.invoke("sequence:list"),
 	getSequence: (id) => ipcRenderer.invoke("sequence:get", id),
+	loadCustomSequence: (filePath) =>
+		ipcRenderer.invoke("sequence:loadCustom", filePath),
 	startSequence: (sequenceId, options) =>
 		ipcRenderer.invoke("sequence:start", sequenceId, options),
 	stopSequence: () => ipcRenderer.invoke("sequence:stop"),

@@ -1246,6 +1246,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const seqLocoType = document.getElementById("seq-loco-type");
 	const seqLocoSel3 = document.getElementById("seq-loco-sel3");
 	const seqLocoSel4 = document.getElementById("seq-loco-sel4");
+	const btnImportCustomSeq = document.getElementById("btn-import-custom-seq");
 	const btnStartSeq = document.getElementById("btn-start-seq");
 	const btnStopSeq = document.getElementById("btn-stop-seq");
 	const chkDebugFreeze = document.getElementById("chk-debug-freeze");
@@ -1285,9 +1286,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 		seqLogBox.scrollTop = seqLogBox.scrollHeight;
 	};
 
-	const loadSequencesDropdown = async () => {
+	const loadSequencesDropdown = async (preferredSeqId = null) => {
 		if (!seqSelect || !window.api || !window.api.listSequences) return;
 		try {
+			const previousId = preferredSeqId || seqSelect.value || null;
 			const list = await window.api.listSequences();
 			seqSelect.innerHTML = "";
 
@@ -1300,14 +1302,25 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const faultGroup = document.createElement("optgroup");
 			faultGroup.label = "Fault Injection & Protection (Negative)";
 
+			const customGroup = document.createElement("optgroup");
+			customGroup.label = "Custom Sequences";
+
 			list.forEach((item) => {
 				const opt = document.createElement("option");
 				opt.value = item.id;
-				opt.textContent = `${item.id}: ${item.name}`;
+				opt.textContent = item.isCustom
+					? `${item.id}: ${item.name} [Custom]`
+					: `${item.id}: ${item.name}`;
 				opt.dataset.desc = item.description || "";
 				opt.dataset.steps = item.stepCount;
 
-				if (item.id === "TS-00") {
+				if (item.isCustom) {
+					opt.dataset.custom = "true";
+					if (item.customFilePath) {
+						opt.dataset.filePath = item.customFilePath;
+					}
+					customGroup.appendChild(opt);
+				} else if (item.id === "TS-00") {
 					masterGroup.appendChild(opt);
 				} else if (item.type === "negative") {
 					faultGroup.appendChild(opt);
@@ -1319,6 +1332,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (masterGroup.children.length > 0) seqSelect.appendChild(masterGroup);
 			if (opGroup.children.length > 0) seqSelect.appendChild(opGroup);
 			if (faultGroup.children.length > 0) seqSelect.appendChild(faultGroup);
+			if (customGroup.children.length > 0) seqSelect.appendChild(customGroup);
+
+			if (
+				previousId &&
+				Array.from(seqSelect.options).some((opt) => opt.value === previousId)
+			) {
+				seqSelect.value = previousId;
+			}
 
 			onSequenceSelectionChanged();
 		} catch (err) {
@@ -1556,6 +1577,47 @@ document.addEventListener("DOMContentLoaded", async () => {
 		return null;
 	};
 
+	if (btnImportCustomSeq) {
+		btnImportCustomSeq.addEventListener("click", async () => {
+			if (!window.api || !window.api.loadCustomSequence) return;
+			btnImportCustomSeq.disabled = true;
+			try {
+				const res = await window.api.loadCustomSequence();
+				if (res && res.canceled) {
+					return;
+				}
+				if (res && res.success && res.sequence) {
+					await loadSequencesDropdown(res.sequence.id);
+					appendSeqLog(
+						`[CUSTOM] Imported "${res.sequence.id}: ${res.sequence.name}" (${res.sequence.customFilePath})`,
+					);
+					if (typeof window.showStatus === "function") {
+						window.showStatus(
+							`Custom sequence loaded: ${res.sequence.id} — ${res.sequence.name}`,
+						);
+					}
+				} else {
+					const errMsg =
+						(res && res.error) || "Failed to load custom sequence file.";
+					appendSeqLog(`[ERROR] Custom sequence import failed: ${errMsg}`);
+					if (seqStatusText) {
+						seqStatusText.textContent = `Custom sequence import failed: ${errMsg}`;
+					}
+					if (typeof window.showStatus === "function") {
+						window.showStatus(`Import failed: ${errMsg}`, true);
+					}
+				}
+			} catch (err) {
+				appendSeqLog(`[ERROR] Custom sequence import error: ${err.message}`);
+				if (typeof window.showStatus === "function") {
+					window.showStatus(`Import error: ${err.message}`, true);
+				}
+			} finally {
+				btnImportCustomSeq.disabled = false;
+			}
+		});
+	}
+
 	if (btnStartSeq) {
 		btnStartSeq.addEventListener("click", async () => {
 			const seqId = seqSelect ? seqSelect.value : null;
@@ -1575,6 +1637,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const debugFreeze = chkDebugFreeze ? chkDebugFreeze.checked : false;
 
 			btnStartSeq.style.display = "none";
+			if (btnImportCustomSeq) btnImportCustomSeq.disabled = true;
 			if (btnStopSeq) btnStopSeq.style.display = "inline-flex";
 			if (seqActiveBadge) seqActiveBadge.style.display = "inline-block";
 			if (btnExportSeqExcel) btnExportSeqExcel.style.display = "none";
@@ -1603,6 +1666,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					appendSeqLog(`[ERROR] ${res.error || "Failed to start sequence"}`);
 					if (activeSeqTimer) clearInterval(activeSeqTimer);
 					btnStartSeq.style.display = "inline-flex";
+					if (btnImportCustomSeq) btnImportCustomSeq.disabled = false;
 					if (btnStopSeq) btnStopSeq.style.display = "none";
 					if (seqActiveBadge) seqActiveBadge.style.display = "none";
 				}
@@ -1610,6 +1674,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				appendSeqLog(`[ERROR] ${err.message}`);
 				if (activeSeqTimer) clearInterval(activeSeqTimer);
 				btnStartSeq.style.display = "inline-flex";
+				if (btnImportCustomSeq) btnImportCustomSeq.disabled = false;
 				if (btnStopSeq) btnStopSeq.style.display = "none";
 				if (seqActiveBadge) seqActiveBadge.style.display = "none";
 			}
@@ -1710,6 +1775,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		window.api.onSequenceFinished((data) => {
 			if (activeSeqTimer) clearInterval(activeSeqTimer);
 			if (btnStartSeq) btnStartSeq.style.display = "inline-flex";
+			if (btnImportCustomSeq) btnImportCustomSeq.disabled = false;
 			if (btnStopSeq) btnStopSeq.style.display = "none";
 			if (seqActiveBadge) seqActiveBadge.style.display = "none";
 			if (seqWatchdogInd) seqWatchdogInd.style.display = "none";

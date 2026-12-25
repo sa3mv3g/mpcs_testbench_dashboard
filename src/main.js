@@ -1489,6 +1489,43 @@ ipcMain.handle("sequence:get", async (event, id) => {
 	return sequenceRegistry.getSerializable(id);
 });
 
+ipcMain.handle("sequence:loadCustom", async (event, filePath) => {
+	log.info(`[IPC] sequence:loadCustom — filePath=${filePath || "<dialog>"}`);
+	try {
+		let targetPath = filePath;
+		if (!targetPath) {
+			const openRes = await dialog.showOpenDialog(mainWindow, {
+				title: "Import Custom Sequence File",
+				defaultPath: app.getPath("documents"),
+				properties: ["openFile"],
+				filters: [{ name: "JavaScript Sequence Files", extensions: ["js"] }],
+			});
+
+			if (
+				openRes.canceled ||
+				!openRes.filePaths ||
+				openRes.filePaths.length === 0
+			) {
+				return { success: false, canceled: true };
+			}
+			targetPath = openRes.filePaths[0];
+		}
+
+		const loaded = sequenceRegistry.loadCustomFile(targetPath);
+		log.info(
+			`[IPC] sequence:loadCustom — loaded custom sequence "${loaded.id}" (${loaded.name}) from ${loaded.customFilePath}`,
+		);
+		return {
+			success: true,
+			sequence: loaded,
+			sequences: sequenceRegistry.list(),
+		};
+	} catch (err) {
+		log.error(`[IPC] sequence:loadCustom — failed: ${err.message}`);
+		return { success: false, error: err.message };
+	}
+});
+
 ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 	log.info(`[IPC] sequence:start — sequenceId=${sequenceId}`);
 	const seq = sequenceRegistry.get(sequenceId);
