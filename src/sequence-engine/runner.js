@@ -43,6 +43,10 @@ class SequenceRunner {
 		this.currentHarness = null;
 		this.abortController = { aborted: false };
 		this.activeRunId = null;
+		this.isPaused = false;
+		this.pauseMessage = null;
+		this.currentStepIndex = -1;
+		this.currentStepName = null;
 	}
 
 	get isRunning() {
@@ -50,7 +54,58 @@ class SequenceRunner {
 	}
 
 	/**
-	 * Abort the active running sequence immediately.
+	 * Return current execution and pause state snapshot.
+	 */
+	getStatus() {
+		return {
+			state: this.state,
+			isRunning: this.isRunning,
+			isPaused: this.isPaused,
+			pauseMessage: this.pauseMessage,
+			runId: this.activeRunId,
+			sequenceId: this.currentSequence ? this.currentSequence.id : null,
+			sequenceName: this.currentSequence ? this.currentSequence.name : null,
+			stepIndex: this.currentStepIndex,
+			stepName: this.currentStepName,
+		};
+	}
+
+	/**
+	 * Request a clean pause at the next harness checkpoint.
+	 */
+	pause(message = "Paused by operator") {
+		if (this.state !== "RUNNING" || !this.currentHarness) {
+			return { success: false, message: "No sequence is currently running" };
+		}
+		if (this.isPaused) {
+			return {
+				success: true,
+				alreadyPaused: true,
+				message: this.pauseMessage,
+			};
+		}
+		log.info(`[SequenceRunner] Operator requested pause: ${message}`);
+		this.currentHarness.requestPause(message);
+		return { success: true };
+	}
+
+	/**
+	 * Resume a paused sequence (or cancel a pending pause request).
+	 */
+	resume() {
+		if (this.state !== "RUNNING" || !this.currentHarness) {
+			return { success: false, message: "No sequence is currently running" };
+		}
+		const resumed = this.currentHarness.resume();
+		if (!resumed) {
+			return { success: false, message: "Sequence is not paused" };
+		}
+		log.info("[SequenceRunner] Operator resumed sequence execution");
+		return { success: true };
+	}
+
+	/**
+	 * Abort the active running (or paused) sequence immediately.
 	 */
 	async abort() {
 		if (this.state !== "RUNNING") {
@@ -58,7 +113,22 @@ class SequenceRunner {
 		}
 		log.warn("[SequenceRunner] Operator requested emergency stop / abort");
 		this.abortController.aborted = true;
+		this.isPaused = false;
+		this.pauseMessage = null;
+		if (
+			this.currentHarness &&
+			typeof this.currentHarness.abort === "function"
+		) {
+			this.currentHarness.abort();
+		}
 		return { success: true };
+	}
+
+	/**
+	 * Stop / abort the active running (or paused) sequence cleanly.
+	 */
+	async stop() {
+		return this.abort();
 	}
 
 	/**
@@ -83,6 +153,11 @@ class SequenceRunner {
 		this.state = "RUNNING";
 		this.currentSequence = sequenceDef;
 		this.abortController = { aborted: false };
+		this.activeRunId = null;
+		this.isPaused = false;
+		this.pauseMessage = null;
+		this.currentStepIndex = -1;
+		this.currentStepName = null;
 		const debugFreeze = !!runOptions.debugFreezeOnFailure;
 		const metadata = {
 			...(runOptions.metadata || {}),
@@ -121,6 +196,26 @@ class SequenceRunner {
 			onStepProgress: (progress) => {
 				this.emitToRenderer("sequence:step-progress", progress);
 			},
+			onPauseStateChange: ({ paused, message }) => {
+				this.isPaused = Boolean(paused);
+				this.pauseMessage = paused ? message || null : null;
+				if (paused) {
+					this.emitToRenderer("sequence:paused", {
+						runId: this.activeRunId,
+						sequenceId: sequenceDef.id,
+						stepIndex: this.currentStepIndex,
+						stepName: this.currentStepName,
+						message: this.pauseMessage,
+					});
+				} else {
+					this.emitToRenderer("sequence:resumed", {
+						runId: this.activeRunId,
+						sequenceId: sequenceDef.id,
+						stepIndex: this.currentStepIndex,
+						stepName: this.currentStepName,
+					});
+				}
+			},
 		});
 		this.currentHarness = harness;
 		harness.log(
@@ -152,6 +247,9 @@ class SequenceRunner {
 
 				const step = steps[i];
 				const stepName = step.name || `Step ${i + 1}`;
+				this.currentStepIndex = i;
+				this.currentStepName = stepName;
+				await harness._checkPause();
 				const stepStart = Date.now();
 
 				this.emitToRenderer("sequence:step-update", {
@@ -242,6 +340,8 @@ class SequenceRunner {
 				);
 			}
 		} finally {
+			this.isPaused = false;
+			this.pauseMessage = null;
 			const completedAt = Date.now();
 			const durationMs = completedAt - startTime;
 			const passedCount = stepAudit.filter((s) => s.status === "PASS").length;
@@ -289,6 +389,9 @@ class SequenceRunner {
 			}
 
 			this.state = overallStatus === "ABORTED" ? "ABORTED" : "FINISHED";
+			this.currentHarness = null;
+			this.currentStepIndex = -1;
+			this.currentStepName = null;
 
 			// Notify main process to revert to 500ms normal polling
 			this.onSequenceStateChange(false);

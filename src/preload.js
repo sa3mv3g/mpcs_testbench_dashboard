@@ -77,6 +77,9 @@ contextBridge.exposeInMainWorld("api", {
 	startSequence: (sequenceId, options) =>
 		ipcRenderer.invoke("sequence:start", sequenceId, options),
 	stopSequence: () => ipcRenderer.invoke("sequence:stop"),
+	pauseSequence: (message) => ipcRenderer.invoke("sequence:pause", message),
+	resumeSequence: () => ipcRenderer.invoke("sequence:resume"),
+	getSequenceStatus: () => ipcRenderer.invoke("sequence:status"),
 	getSequenceHistory: (limit) => ipcRenderer.invoke("sequence:history", limit),
 	getSequenceRun: (id) => ipcRenderer.invoke("sequence:getRun", id),
 	exportSequenceCertificate: (runId) =>
@@ -97,6 +100,14 @@ contextBridge.exposeInMainWorld("api", {
 	onSequenceLog: (callback) => {
 		ipcRenderer.removeAllListeners("sequence:log");
 		ipcRenderer.on("sequence:log", (event, data) => callback(data));
+	},
+	onSequencePaused: (callback) => {
+		ipcRenderer.removeAllListeners("sequence:paused");
+		ipcRenderer.on("sequence:paused", (event, data) => callback(data));
+	},
+	onSequenceResumed: (callback) => {
+		ipcRenderer.removeAllListeners("sequence:resumed");
+		ipcRenderer.on("sequence:resumed", (event, data) => callback(data));
 	},
 	onSequenceFinished: (callback) => {
 		ipcRenderer.removeAllListeners("sequence:finished");

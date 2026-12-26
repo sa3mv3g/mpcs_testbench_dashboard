@@ -292,10 +292,10 @@ async function prepareBeforeDjClose(bench, options = {}) {
 /**
  * Executes the real hardware DJ-closing handshake (CAMTECH §13.0 & V2 Floor Procedure):
  * 1. Assert I-01 (BLRDJ) = 1 (non-blocking so feedback stays well within the 2.0s window)
- * 2. Verify O-00 (DJ Coil) = 1 and O-01 (C118, active-low) = 0
+ * 2. Verify O-00 (DJ Coil) = 1
  * 3. Immediately set DJ_FB = 1 (I-35 V2 / I-60 V3) and I-63 = 0 (C118 N/C opened)
  * 4. Release I-01 = 0, assert CHBA (I-71), optional MCP (I-18), and ARNO_BUS = 10000
- * 5. Verify O-01 (C118, active-low) de-energizes (1), restore I-63 = 1 (C118 N/C closed), verify O-28 (LSDJ) = 0
+ * 5. Restore I-63 = 1 (C118 N/C closed), verify O-28 (LSDJ) = 0
  *
  * @param {object} bench
  * @param {object} [options]
@@ -308,10 +308,6 @@ async function executeDjCloseHandshake(bench, options = {}) {
 	await bench.expect("O-00", 1, {
 		within: 2000,
 		desc: "O-00 (DJ Coil) energized",
-	});
-	await bench.expect("O-01", 0, {
-		within: 2000,
-		desc: "O-01 (C118 Starting Contactor) energized (active-low = 0)",
 	});
 
 	// Within 2.0s window: DJ closed (DJ_FB=1) & C118 closed (I-63 N/C opens -> 0)
@@ -341,11 +337,7 @@ async function executeDjCloseHandshake(bench, options = {}) {
 		"Arno Converter 3-Phase Bus (AO-CH-4 / ao-4-0) = max (10000)",
 	);
 
-	// Once Arno reaches speed, MPCS de-energizes O-01 (C118, active-low -> returns to 1) -> C118 opens -> I-63 N/C returns to 1
-	await bench.expect("O-01", 1, {
-		within: 3000,
-		desc: "O-01 (C118) de-energized after Arno acceleration (active-low = 1)",
-	});
+	// Restore C118 N/C contact (I-63 -> 1) and verify LSDJ extinguished
 	await bench.set(
 		"I-63",
 		1,

@@ -40,6 +40,7 @@ class TestbenchHarness {
 	 * @param {Function} options.logger - Function to log progress messages
 	 * @param {Function} options.isAborted - Function returning boolean if test was aborted
 	 * @param {Function} options.onStepProgress - Callback for real-time progress events
+	 * @param {Function} options.onPauseStateChange - Callback for pause/resume state transitions ({ paused, message })
 	 */
 	constructor(options = {}) {
 		this.directWrite = options.directWrite;
@@ -48,6 +49,7 @@ class TestbenchHarness {
 		this.logger = options.logger || console.log;
 		this.isAborted = options.isAborted || (() => false);
 		this.onStepProgress = options.onStepProgress || (() => {});
+		this.onPauseStateChange = options.onPauseStateChange || (() => {});
 		this.hardwareVersion =
 			options.hardwareVersion !== undefined && options.hardwareVersion !== null
 				? assertHardwareVersion(options.hardwareVersion)
@@ -62,12 +64,172 @@ class TestbenchHarness {
 		// Track all written signals during this sequence run for Safe Teardown
 		this.energizedSignals = new Map(); // signalTag -> { target, value }
 		this.stepAuditLogs = [];
+
+		// Pause & abort control state
+		this._aborted = false;
+		this._isPaused = false;
+		this._pauseRequested = false;
+		this._pauseMessage = null;
+		this._pauseDeferred = null;
+	}
+
+	get isPaused() {
+		return this._isPaused;
+	}
+
+	get pauseMessage() {
+		return this._pauseMessage;
 	}
 
 	_checkAbort() {
-		if (this.isAborted()) {
+		if (this._aborted || this.isAborted()) {
 			throw new AbortError(
 				"Test sequence aborted by operator / emergency stop.",
+			);
+		}
+	}
+
+	async _checkPause(options = {}) {
+		if (options?.ignoreAbort) return;
+		this._checkAbort();
+		if (options?.ignorePause) return;
+		if (this._pauseRequested) {
+			const msg = this._pauseMessage || "Paused by operator";
+			this._pauseRequested = false;
+			await this.pause(msg);
+		} else if (this._pauseDeferred) {
+			await this._pauseDeferred.promise;
+		}
+	}
+
+	/**
+	 * Pause sequence execution for technician inspection until resume() or abort() is called.
+	 *
+	 * @param {string} [message="Paused for inspection"] - Technician inspection prompt
+	 */
+	async pause(message = "Paused for inspection") {
+		this._checkAbort();
+		const pauseMsg =
+			typeof message === "string" && message.trim().length > 0
+				? message.trim()
+				: "Paused for inspection";
+
+		if (this._pauseDeferred) {
+			return this._pauseDeferred.promise;
+		}
+
+		this._pauseRequested = false;
+		this._isPaused = true;
+		this._pauseMessage = pauseMsg;
+
+		this.log(`PAUSED: ${pauseMsg}`);
+		this.onPauseStateChange({ paused: true, message: pauseMsg });
+
+		// Guard against synchronous abort triggered inside onPauseStateChange
+		if (this._aborted || this.isAborted()) {
+			this._isPaused = false;
+			this._pauseRequested = false;
+			this._pauseMessage = null;
+			throw new AbortError(
+				"Test sequence aborted by operator / emergency stop.",
+			);
+		}
+
+		let intervalId = null;
+		const cleanup = () => {
+			if (intervalId !== null) {
+				clearInterval(intervalId);
+				intervalId = null;
+			}
+		};
+
+		const promise = new Promise((resolve, reject) => {
+			this._pauseDeferred = { resolve, reject, cleanup, promise: null };
+
+			// Poll external isAborted() in case caller aborts via callback without calling harness.abort()
+			intervalId = setInterval(() => {
+				if (this._aborted || this.isAborted()) {
+					cleanup();
+					if (this._pauseDeferred) {
+						this._pauseDeferred = null;
+					}
+					this._isPaused = false;
+					this._pauseRequested = false;
+					this._pauseMessage = null;
+					reject(
+						new AbortError(
+							"Test sequence aborted by operator / emergency stop.",
+						),
+					);
+				}
+			}, 50);
+		});
+
+		if (this._pauseDeferred) {
+			this._pauseDeferred.promise = promise;
+		}
+		return promise;
+	}
+
+	/**
+	 * Request a clean pause at the next harness checkpoint (set, pulse, wait, expect, expectAny).
+	 *
+	 * @param {string} [message="Paused by operator"]
+	 */
+	requestPause(message = "Paused by operator") {
+		if (this._aborted || this.isAborted()) {
+			return false;
+		}
+		if (this._isPaused) {
+			return true;
+		}
+		const pauseMsg =
+			typeof message === "string" && message.trim().length > 0
+				? message.trim()
+				: "Paused by operator";
+		this._pauseRequested = true;
+		this._pauseMessage = pauseMsg;
+		return true;
+	}
+
+	/**
+	 * Resume execution from an active pause or cancel a pending pause request.
+	 */
+	resume() {
+		if (this._pauseDeferred) {
+			const { resolve, cleanup } = this._pauseDeferred;
+			this._pauseDeferred = null;
+			if (cleanup) cleanup();
+			this._isPaused = false;
+			this._pauseRequested = false;
+			this._pauseMessage = null;
+			this.log("RESUMED");
+			this.onPauseStateChange({ paused: false, message: null });
+			resolve();
+			return true;
+		}
+		if (this._pauseRequested) {
+			this._pauseRequested = false;
+			this._pauseMessage = null;
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Immediately abort the harness and unblock any active pause with AbortError.
+	 */
+	abort() {
+		this._aborted = true;
+		this._pauseRequested = false;
+		this._isPaused = false;
+		this._pauseMessage = null;
+		if (this._pauseDeferred) {
+			const { reject, cleanup } = this._pauseDeferred;
+			this._pauseDeferred = null;
+			if (cleanup) cleanup();
+			reject(
+				new AbortError("Test sequence aborted by operator / emergency stop."),
 			);
 		}
 	}
@@ -81,7 +243,7 @@ class TestbenchHarness {
 	 * @param {object} [options] - Execution options (e.g. { ignoreAbort: true })
 	 */
 	async set(signalTag, value, comment = "", options = {}) {
-		if (!options?.ignoreAbort) this._checkAbort();
+		if (!options?.ignoreAbort) await this._checkPause(options);
 		const target = resolveSignal(signalTag, this.hardwareVersion);
 		const numericVal =
 			typeof value === "boolean" ? (value ? 1 : 0) : Number(value);
@@ -140,7 +302,7 @@ class TestbenchHarness {
 					twinTag,
 					numericVal,
 					`RDT ${this.hardwareVersion.toUpperCase()} mirror of ${target.tag}`,
-					{ ...options, mirrorRedundant: false },
+					{ ...options, mirrorRedundant: false, ignorePause: true },
 				);
 			}
 		}
@@ -157,7 +319,7 @@ class TestbenchHarness {
 	 * @param {string} [comment] - Human readable note
 	 */
 	async pulse(signalTag, value, durationMs, comment = "") {
-		this._checkAbort();
+		await this._checkPause();
 		this.log(
 			`PULSE START: ${signalTag} = ${value} for ${durationMs}ms${comment ? ` [${comment}]` : ""}`,
 		);
@@ -168,14 +330,20 @@ class TestbenchHarness {
 	}
 
 	/**
-	 * Non-blocking delay with abort polling every 50ms.
+	 * Non-blocking delay with abort & pause polling every 50ms.
 	 *
 	 * @param {number} ms - Milliseconds to sleep
 	 */
 	async wait(ms) {
-		const start = Date.now();
+		await this._checkPause();
+		let start = Date.now();
 		while (Date.now() - start < ms) {
 			this._checkAbort();
+			if (this._pauseRequested || this._pauseDeferred) {
+				const pausedAt = Date.now();
+				await this._checkPause();
+				start += Date.now() - pausedAt;
+			}
 			const remaining = ms - (Date.now() - start);
 			const chunk = Math.min(remaining, 50);
 			if (chunk <= 0) break;
@@ -205,7 +373,7 @@ class TestbenchHarness {
 	 * @param {Object} options - { within: number, desc?: string, pollIntervalMs?: number }
 	 */
 	async expect(signalTag, expectedValue, options = {}) {
-		this._checkAbort();
+		await this._checkPause();
 		const timeoutMs = options.within || 2000;
 		const desc = options.desc || "";
 		const pollInterval = options.pollIntervalMs || 50;
@@ -217,7 +385,7 @@ class TestbenchHarness {
 				: Number(expectedValue);
 
 		const target = resolveSignal(signalTag, this.hardwareVersion);
-		const startTime = Date.now();
+		let startTime = Date.now();
 
 		this.log(
 			`EXPECT: Awaiting ${signalTag} == ${expectedNum} (within ${timeoutMs}ms)${desc ? ` [${desc}]` : ""}`,
@@ -225,6 +393,11 @@ class TestbenchHarness {
 
 		while (Date.now() - startTime <= timeoutMs) {
 			this._checkAbort();
+			if (this._pauseRequested || this._pauseDeferred) {
+				const pausedAt = Date.now();
+				await this._checkPause();
+				startTime += Date.now() - pausedAt;
+			}
 			const cached = this.latestIndicatorState[target.guiId];
 			const currentVal = cached
 				? cached.processValue != null
@@ -280,7 +453,7 @@ class TestbenchHarness {
 	 * @param {Object} options - { within: number, desc?: string, pollIntervalMs?: number }
 	 */
 	async expectAny(signalTags, expectedValue, options = {}) {
-		this._checkAbort();
+		await this._checkPause();
 		if (!Array.isArray(signalTags) || signalTags.length === 0) {
 			throw new Error("expectAny requires a non-empty array of signal tags");
 		}
@@ -299,7 +472,7 @@ class TestbenchHarness {
 			target: resolveSignal(tag, this.hardwareVersion),
 		}));
 		const label = signalTags.join(" | ");
-		const startTime = Date.now();
+		let startTime = Date.now();
 
 		this.log(
 			`EXPECT ANY: Awaiting (${label}) == ${expectedNum} (within ${timeoutMs}ms)${desc ? ` [${desc}]` : ""}`,
@@ -307,6 +480,11 @@ class TestbenchHarness {
 
 		while (Date.now() - startTime <= timeoutMs) {
 			this._checkAbort();
+			if (this._pauseRequested || this._pauseDeferred) {
+				const pausedAt = Date.now();
+				await this._checkPause();
+				startTime += Date.now() - pausedAt;
+			}
 			for (const { signalTag, target } of targets) {
 				const cached = this.latestIndicatorState[target.guiId];
 				const currentVal = cached
@@ -390,6 +568,9 @@ class TestbenchHarness {
 	 *   3. stimulus (digital inputs I-xx) driven to 0 LAST
 	 */
 	async teardown() {
+		this._pauseRequested = false;
+		this._isPaused = false;
+		this._pauseMessage = null;
 		this.log(
 			"Executing Post-Sequence Safe Teardown (analog -> amp enable -> digital outputs to 0)...",
 		);

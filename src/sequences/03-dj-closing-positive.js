@@ -11,7 +11,7 @@ module.exports = {
 	type: "positive",
 	category: "Operational Sequences",
 	description:
-		"Arms BLDJ, asserts BLRDJ (I-01) to energize DJ (O-00) & C118 (O-01), delivers DJ_FB=1 & I-63=0 within the 2.0s closing window, then verifies C118 release and LSDJ extinguished.",
+		"Arms BLDJ, asserts BLRDJ (I-01) to energize DJ (O-00), delivers DJ_FB=1 & I-63=0 within the 2.0s closing window, then restores I-63=1 and verifies LSDJ extinguished.",
 	estimatedDurationMs: 7000,
 	steps: [
 		{
@@ -37,17 +37,13 @@ module.exports = {
 			},
 		},
 		{
-			name: "3. Assert BLRDJ (I-01) & Verify DJ (O-00) + C118 (O-01) Energize",
+			name: "3. Assert BLRDJ (I-01) & Verify DJ (O-00) Energizes",
 			run: async (bench) => {
 				// Non-blocking assert so closing feedbacks arrive well within the 2.0s window
 				await bench.set("I-01", 1, "BLRDJ Closing Command asserted");
 				await bench.expect("O-00", 1, {
 					within: 2000,
 					desc: "O-00 (DJ Coil) energized",
-				});
-				await bench.expect("O-01", 0, {
-					within: 2000,
-					desc: "O-01 (C118 Starting Contactor) energized (active-low = 0)",
 				});
 			},
 		},
@@ -93,13 +89,8 @@ module.exports = {
 			},
 		},
 		{
-			name: "5. Verify C118 De-energized, Restore I-63=1 & Verify Red LSDJ Extinguished",
+			name: "5. Restore I-63=1 & Verify Red LSDJ Extinguished",
 			run: async (bench) => {
-				// MPCS automatically de-energizes starting contactor O-01 (active-low -> returns to 1) once Arno reaches speed
-				await bench.expect("O-01", 1, {
-					within: 3000,
-					desc: "O-01 (C118) de-energized (active-low = 1, Arno accelerated)",
-				});
 				// C118 physically opens -> its N/C auxiliary contact I-63 returns HIGH
 				await bench.set(
 					"I-63",

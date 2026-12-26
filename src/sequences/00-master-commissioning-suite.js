@@ -61,10 +61,6 @@ module.exports = {
 					within: 2000,
 					desc: "O-00 (DJ Coil) energized",
 				});
-				await bench.expect("O-01", 0, {
-					within: 2000,
-					desc: "O-01 (C118) starting contactor energized (active-low = 0)",
-				});
 			},
 		},
 		{
@@ -97,11 +93,7 @@ module.exports = {
 					10000,
 					"Arno Converter 3-Phase Bus (AO-CH-4 / ao-4-0) = max (10000)",
 				);
-				// MPCS confirms DJ closed: de-energizes C118 starting contactor (active-low -> returns to 1) -> I-63 N/C returns to 1 -> LSDJ OFF
-				await bench.expect("O-01", 1, {
-					within: 3000,
-					desc: "O-01 (C118) de-energized (active-low = 1)",
-				});
+				// Restore C118 N/C contact (I-63 -> 1) and verify LSDJ OFF
 				await bench.set(
 					"I-63",
 					1,

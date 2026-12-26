@@ -1248,10 +1248,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const seqLocoSel4 = document.getElementById("seq-loco-sel4");
 	const btnImportCustomSeq = document.getElementById("btn-import-custom-seq");
 	const btnStartSeq = document.getElementById("btn-start-seq");
+	const btnPauseResumeSeq = document.getElementById("btn-pause-resume-seq");
 	const btnStopSeq = document.getElementById("btn-stop-seq");
 	const chkDebugFreeze = document.getElementById("chk-debug-freeze");
 	const seqVerdictBadge = document.getElementById("seq-verdict-badge");
 	const seqStatusText = document.getElementById("seq-status-text");
+	const seqPauseBanner = document.getElementById("seq-pause-banner");
+	const seqPauseMessage = document.getElementById("seq-pause-message");
 	const seqProgressBar = document.getElementById("seq-progress-bar");
 	const seqStepCountLbl = document.getElementById("seq-step-count-lbl");
 	const seqWatchdogInd = document.getElementById("seq-watchdog-indicator");
@@ -1269,6 +1272,43 @@ document.addEventListener("DOMContentLoaded", async () => {
 	let activeSeqTimer = null;
 	let seqStartTime = null;
 	let lastFinishedRunId = null;
+	let isSeqRunning = false;
+	let isSeqPaused = false;
+
+	const setPauseButtonState = (mode) => {
+		if (!btnPauseResumeSeq) return;
+		if (mode === "paused") {
+			btnPauseResumeSeq.disabled = false;
+			btnPauseResumeSeq.classList.add("is-paused");
+			btnPauseResumeSeq.innerHTML = "<span>▶</span> Resume";
+		} else if (mode === "running") {
+			btnPauseResumeSeq.disabled = false;
+			btnPauseResumeSeq.classList.remove("is-paused");
+			btnPauseResumeSeq.innerHTML = "<span>⏸</span> Pause";
+		} else {
+			btnPauseResumeSeq.disabled = true;
+			btnPauseResumeSeq.classList.remove("is-paused");
+			btnPauseResumeSeq.innerHTML = "<span>⏸</span> Pause";
+		}
+	};
+
+	const showPauseBanner = (message) => {
+		if (seqPauseMessage) {
+			seqPauseMessage.textContent = message || "Paused for inspection";
+		}
+		if (seqPauseBanner) {
+			seqPauseBanner.style.display = "flex";
+		}
+	};
+
+	const hidePauseBanner = () => {
+		if (seqPauseMessage) {
+			seqPauseMessage.textContent = "";
+		}
+		if (seqPauseBanner) {
+			seqPauseBanner.style.display = "none";
+		}
+	};
 
 	const formatSeqMs = (ms) => {
 		const totalSec = Math.floor(ms / 1000);
@@ -1636,9 +1676,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const { locoType, auxConverter, dbrType } = locoSelection;
 			const debugFreeze = chkDebugFreeze ? chkDebugFreeze.checked : false;
 
+			isSeqRunning = true;
+			isSeqPaused = false;
+			setPauseButtonState("running");
+			hidePauseBanner();
+
 			btnStartSeq.style.display = "none";
 			if (btnImportCustomSeq) btnImportCustomSeq.disabled = true;
-			if (btnStopSeq) btnStopSeq.style.display = "inline-flex";
+			if (btnStopSeq) {
+				btnStopSeq.style.display = "inline-flex";
+				btnStopSeq.disabled = false;
+			}
 			if (seqActiveBadge) seqActiveBadge.style.display = "inline-block";
 			if (btnExportSeqExcel) btnExportSeqExcel.style.display = "none";
 
@@ -1665,6 +1713,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 				if (res && res.success === false) {
 					appendSeqLog(`[ERROR] ${res.error || "Failed to start sequence"}`);
 					if (activeSeqTimer) clearInterval(activeSeqTimer);
+					isSeqRunning = false;
+					isSeqPaused = false;
+					setPauseButtonState("idle");
+					hidePauseBanner();
 					btnStartSeq.style.display = "inline-flex";
 					if (btnImportCustomSeq) btnImportCustomSeq.disabled = false;
 					if (btnStopSeq) btnStopSeq.style.display = "none";
@@ -1673,10 +1725,28 @@ document.addEventListener("DOMContentLoaded", async () => {
 			} catch (err) {
 				appendSeqLog(`[ERROR] ${err.message}`);
 				if (activeSeqTimer) clearInterval(activeSeqTimer);
+				isSeqRunning = false;
+				isSeqPaused = false;
+				setPauseButtonState("idle");
+				hidePauseBanner();
 				btnStartSeq.style.display = "inline-flex";
 				if (btnImportCustomSeq) btnImportCustomSeq.disabled = false;
 				if (btnStopSeq) btnStopSeq.style.display = "none";
 				if (seqActiveBadge) seqActiveBadge.style.display = "none";
+			}
+		});
+	}
+
+	if (btnPauseResumeSeq) {
+		btnPauseResumeSeq.addEventListener("click", async () => {
+			if (!isSeqRunning || !window.api) return;
+			if (isSeqPaused) {
+				if (window.api.resumeSequence) {
+					await window.api.resumeSequence();
+				}
+			} else if (window.api.pauseSequence) {
+				appendSeqLog(">>> OPERATOR REQUESTED PAUSE <<<");
+				await window.api.pauseSequence("Paused by operator");
 			}
 		});
 	}
@@ -1701,6 +1771,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 	// Register IPC Event Listeners
 	if (window.api && window.api.onSequenceStarted) {
 		window.api.onSequenceStarted((data) => {
+			isSeqRunning = true;
+			isSeqPaused = false;
+			setPauseButtonState("running");
+			hidePauseBanner();
 			if (seqVerdictBadge) {
 				seqVerdictBadge.textContent = "RUNNING";
 				seqVerdictBadge.style.backgroundColor = "#0284c7";
@@ -1708,6 +1782,44 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (seqStatusText) {
 				seqStatusText.textContent = `Running ${data.sequenceName}...`;
 			}
+		});
+	}
+
+	if (window.api && window.api.onSequencePaused) {
+		window.api.onSequencePaused((data) => {
+			isSeqPaused = true;
+			const msg = (data && data.message) || "Paused for inspection";
+			setPauseButtonState("paused");
+			showPauseBanner(msg);
+			if (btnStopSeq) {
+				btnStopSeq.style.display = "inline-flex";
+				btnStopSeq.disabled = false;
+			}
+			if (seqVerdictBadge) {
+				seqVerdictBadge.textContent = "PAUSED";
+				seqVerdictBadge.style.backgroundColor = "#d97706";
+			}
+			if (seqStatusText) {
+				seqStatusText.textContent = `Paused: ${msg}`;
+			}
+			appendSeqLog(`=== SEQUENCE PAUSED: ${msg} ===`);
+		});
+	}
+
+	if (window.api && window.api.onSequenceResumed) {
+		window.api.onSequenceResumed((data) => {
+			isSeqPaused = false;
+			setPauseButtonState("running");
+			hidePauseBanner();
+			if (seqVerdictBadge) {
+				seqVerdictBadge.textContent = "RUNNING";
+				seqVerdictBadge.style.backgroundColor = "#0284c7";
+			}
+			if (seqStatusText) {
+				const stepLabel = data && data.stepName ? ` — ${data.stepName}` : "";
+				seqStatusText.textContent = `Resumed execution${stepLabel}...`;
+			}
+			appendSeqLog("=== SEQUENCE RESUMED ===");
 		});
 	}
 
@@ -1774,6 +1886,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (window.api && window.api.onSequenceFinished) {
 		window.api.onSequenceFinished((data) => {
 			if (activeSeqTimer) clearInterval(activeSeqTimer);
+			isSeqRunning = false;
+			isSeqPaused = false;
+			setPauseButtonState("idle");
+			hidePauseBanner();
 			if (btnStartSeq) btnStartSeq.style.display = "inline-flex";
 			if (btnImportCustomSeq) btnImportCustomSeq.disabled = false;
 			if (btnStopSeq) btnStopSeq.style.display = "none";

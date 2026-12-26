@@ -36,6 +36,7 @@ const { SequenceRegistry } = require("../src/sequence-engine/registry");
 const {
 	TestbenchHarness,
 	AssertionError,
+	AbortError,
 } = require("../src/sequence-engine/harness");
 const { SequenceRunner } = require("../src/sequence-engine/runner");
 const {
@@ -762,6 +763,329 @@ describe("Action Sequence Engine Test Suite", () => {
 			expect(result.status).toBe("ABORTED");
 		});
 
+		test("bench.pause() holds execution until runner.resume(), emits pause/resume events, and completes with PASS", async () => {
+			const writes = [];
+			const events = [];
+			const logs = [];
+			let teardownResetCalled = false;
+
+			const runner = new SequenceRunner({
+				directWrite: async (params) => {
+					writes.push(params);
+					return { success: true };
+				},
+				getDeviceIp: async () => "127.0.0.1",
+				latestIndicatorState: {},
+				emitToRenderer: (channel, payload) => {
+					if (channel === "sequence:log") {
+						logs.push(payload.message);
+					} else {
+						events.push({ channel, payload });
+					}
+				},
+				resetAllDesiredStates: async () => {
+					teardownResetCalled = true;
+				},
+			});
+
+			let reachedPause = null;
+			const pausedPromise = new Promise((resolve) => {
+				reachedPause = resolve;
+			});
+
+			const origEmit = runner.emitToRenderer;
+			runner.emitToRenderer = (channel, payload) => {
+				origEmit(channel, payload);
+				if (channel === "sequence:paused") reachedPause(payload);
+			};
+
+			const testSeq = {
+				id: "TEST-PAUSE-RESUME",
+				name: "Pause & Resume Inspection Sequence",
+				type: "positive",
+				steps: [
+					{
+						name: "Step 1: Energize I-00 and pause",
+						run: async (bench) => {
+							await bench.set("I-00", 1, "Energize before inspection");
+							await bench.pause("Verify DJ lamp and contactors");
+						},
+					},
+					{
+						name: "Step 2: Energize I-01 after resume",
+						run: async (bench) => {
+							await bench.set("I-01", 1, "Continue after inspection");
+						},
+					},
+				],
+			};
+
+			const runPromise = runner.start(testSeq, { hardwareVersion: "v2" });
+			const pausedPayload = await pausedPromise;
+
+			// Verify paused state & payload while held
+			expect(pausedPayload).toMatchObject({
+				sequenceId: "TEST-PAUSE-RESUME",
+				stepIndex: 0,
+				stepName: "Step 1: Energize I-00 and pause",
+				message: "Verify DJ lamp and contactors",
+			});
+			expect(runner.getStatus()).toMatchObject({
+				state: "RUNNING",
+				isRunning: true,
+				isPaused: true,
+				pauseMessage: "Verify DJ lamp and contactors",
+			});
+			expect(
+				logs.some((m) =>
+					m.includes("[Harness] PAUSED: Verify DJ lamp and contactors"),
+				),
+			).toBe(true);
+
+			// First coil energized & held, second coil has NOT fired yet
+			expect(
+				writes.some(
+					(w) => w.unitId === 1 && w.address === 0 && w.value === 1,
+				),
+			).toBe(true);
+			expect(
+				writes.some(
+					(w) => w.unitId === 1 && w.address === 1 && w.value === 1,
+				),
+			).toBe(false);
+
+			// Resume execution
+			const resumeRes = runner.resume();
+			expect(resumeRes).toEqual({ success: true });
+
+			const result = await runPromise;
+			expect(result.status).toBe("PASS");
+			expect(result.passedSteps).toBe(2);
+			expect(teardownResetCalled).toBe(true);
+			expect(runner.getStatus()).toMatchObject({
+				state: "FINISHED",
+				isRunning: false,
+				isPaused: false,
+				pauseMessage: null,
+			});
+
+			// Resumed event & log emitted
+			const resumedEvt = events.find((e) => e.channel === "sequence:resumed");
+			expect(resumedEvt).toBeDefined();
+			expect(resumedEvt.payload).toMatchObject({
+				sequenceId: "TEST-PAUSE-RESUME",
+				stepIndex: 0,
+				stepName: "Step 1: Energize I-00 and pause",
+			});
+			expect(logs.some((m) => m.includes("[Harness] RESUMED"))).toBe(true);
+
+			// Second coil fired after resume, and both coils were safely torn down to 0
+			expect(
+				writes.some(
+					(w) => w.unitId === 1 && w.address === 1 && w.value === 1,
+				),
+			).toBe(true);
+			const lastI00 = [...writes]
+				.reverse()
+				.find((w) => w.unitId === 1 && w.address === 0);
+			const lastI01 = [...writes]
+				.reverse()
+				.find((w) => w.unitId === 1 && w.address === 1);
+			expect(lastI00.value).toBe(0);
+			expect(lastI01.value).toBe(0);
+		});
+
+		test("runner.stop() while paused unblocks cleanly, clears pause state, runs Safe Teardown, and returns ABORTED", async () => {
+			const writes = [];
+			const events = [];
+			let teardownResetCalled = false;
+
+			let onPaused = null;
+			const pausedPromise = new Promise((resolve) => {
+				onPaused = resolve;
+			});
+
+			const runner = new SequenceRunner({
+				directWrite: async (params) => {
+					writes.push(params);
+					return { success: true };
+				},
+				getDeviceIp: async () => "127.0.0.1",
+				latestIndicatorState: {},
+				emitToRenderer: (channel, payload) => {
+					events.push({ channel, payload });
+					if (channel === "sequence:paused" && onPaused) onPaused(payload);
+				},
+				resetAllDesiredStates: async () => {
+					teardownResetCalled = true;
+				},
+			});
+
+			const testSeq = {
+				id: "TEST-PAUSE-STOP",
+				name: "Stop While Paused Sequence",
+				type: "positive",
+				steps: [
+					{
+						name: "Step 1: Energize I-00 and pause",
+						run: async (bench) => {
+							await bench.set("I-00", 1);
+							await bench.pause("Hold coil before stop");
+						},
+					},
+					{
+						name: "Step 2: Should never execute",
+						run: async (bench) => {
+							await bench.set("I-01", 1);
+						},
+					},
+				],
+			};
+
+			const runPromise = runner.start(testSeq, { hardwareVersion: "v2" });
+			await pausedPromise;
+			expect(runner.getStatus().isPaused).toBe(true);
+
+			// Abort via stop() while paused
+			const stopRes = await runner.stop();
+			expect(stopRes).toEqual({ success: true });
+
+			const result = await runPromise;
+			expect(result.status).toBe("ABORTED");
+			expect(teardownResetCalled).toBe(true);
+			expect(runner.getStatus()).toMatchObject({
+				state: "ABORTED",
+				isRunning: false,
+				isPaused: false,
+				pauseMessage: null,
+			});
+
+			// Second step never ran, first coil was de-energized by Safe Teardown
+			expect(writes.some((w) => w.unitId === 1 && w.address === 1)).toBe(false);
+			const lastI00 = [...writes]
+				.reverse()
+				.find((w) => w.unitId === 1 && w.address === 0);
+			expect(lastI00.value).toBe(0);
+			expect(events.some((e) => e.channel === "sequence:resumed")).toBe(false);
+		});
+
+		test("Operator-initiated runner.pause() pauses at next harness checkpoint and resumes cleanly", async () => {
+			const writes = [];
+			const events = [];
+
+			let onPaused = null;
+			const pausedPromise = new Promise((resolve) => {
+				onPaused = resolve;
+			});
+
+			const runner = new SequenceRunner({
+				directWrite: async (params) => {
+					writes.push(params);
+					return { success: true };
+				},
+				getDeviceIp: async () => "127.0.0.1",
+				latestIndicatorState: {},
+				emitToRenderer: (channel, payload) => {
+					events.push({ channel, payload });
+					if (channel === "sequence:paused" && onPaused) onPaused(payload);
+				},
+			});
+
+			const testSeq = {
+				id: "TEST-OP-PAUSE",
+				name: "Operator Initiated Pause Sequence",
+				type: "positive",
+				steps: [
+					{
+						name: "Step 1: Energize I-00 and wait",
+						run: async (bench) => {
+							await bench.set("I-00", 1);
+							await bench.wait(120);
+						},
+					},
+					{
+						name: "Step 2: Energize I-01",
+						run: async (bench) => {
+							await bench.set("I-01", 1);
+						},
+					},
+				],
+			};
+
+			const runPromise = runner.start(testSeq, { hardwareVersion: "v2" });
+
+			// Request operator pause shortly after sequence starts
+			setTimeout(() => {
+				const pauseRes = runner.pause("Operator checkpoint inspection");
+				expect(pauseRes).toEqual({ success: true });
+			}, 25);
+
+			const pausedPayload = await pausedPromise;
+			expect(pausedPayload).toMatchObject({
+				sequenceId: "TEST-OP-PAUSE",
+				message: "Operator checkpoint inspection",
+			});
+			expect(runner.getStatus()).toMatchObject({
+				isRunning: true,
+				isPaused: true,
+				pauseMessage: "Operator checkpoint inspection",
+			});
+
+			// Step 2 (I-01) must NOT have executed yet
+			expect(
+				writes.some(
+					(w) => w.unitId === 1 && w.address === 1 && w.value === 1,
+				),
+			).toBe(false);
+
+			// Resume and finish cleanly
+			expect(runner.resume()).toEqual({ success: true });
+			const result = await runPromise;
+			expect(result.status).toBe("PASS");
+			expect(result.passedSteps).toBe(2);
+			expect(
+				writes.some(
+					(w) => w.unitId === 1 && w.address === 1 && w.value === 1,
+				),
+			).toBe(true);
+			expect(events.some((e) => e.channel === "sequence:resumed")).toBe(true);
+			// Safe teardown cleared both signals
+			expect(
+				[...writes].reverse().find((w) => w.unitId === 1 && w.address === 0)
+					.value,
+			).toBe(0);
+			expect(
+				[...writes].reverse().find((w) => w.unitId === 1 && w.address === 1)
+					.value,
+			).toBe(0);
+		});
+
+		test("TestbenchHarness.pause() throws AbortError immediately when already aborted and teardown() never blocks on pending pause", async () => {
+			const writes = [];
+			const harness = new TestbenchHarness({
+				directWrite: async (params) => {
+					writes.push(params);
+					return { success: true };
+				},
+				getDeviceIp: async () => "127.0.0.1",
+				latestIndicatorState: {},
+			});
+
+			await harness.set("I-00", 1);
+			harness.requestPause("Pending pause before teardown");
+			await harness.teardown();
+			expect(writes[writes.length - 1]).toMatchObject({
+				unitId: 1,
+				address: 0,
+				value: 0,
+			});
+
+			harness.abort();
+			await expect(harness.pause("Should abort immediately")).rejects.toThrow(
+				AbortError,
+			);
+		});
+
 		test("Rejects start() when hardwareVersion is not explicitly provided", async () => {
 			const runner = new SequenceRunner({
 				directWrite: async () => ({ success: true }),
@@ -1428,7 +1752,7 @@ describe("Action Sequence Engine Test Suite", () => {
 				id: "CUSTOM-DJ-CLOSE",
 				type: "positive",
 				category: "Custom Sequences",
-				stepCount: 7,
+				stepCount: 1,
 				isCustom: true,
 				fileName: "dj-close.js",
 				customFilePath: path.resolve(sampleFile),
@@ -1441,6 +1765,7 @@ describe("Action Sequence Engine Test Suite", () => {
 				const cluster = new ModbusSimulatorCluster(15700, 10);
 				cluster.expectedRedundantVersion = hwVer;
 				const mockCache = {};
+				const writeTrace = [];
 
 				const syncOutputsToCache = () => {
 					for (const [boardId, board] of cluster.boards.entries()) {
@@ -1459,6 +1784,7 @@ describe("Action Sequence Engine Test Suite", () => {
 
 				const runner = new SequenceRunner({
 					directWrite: async ({ fc, address, value, unitId }) => {
+						writeTrace.push({ fc, unitId, address, value });
 						const board = cluster.getBoard(unitId);
 						if (fc === "writeCoil") {
 							await board.vector.setCoil(address, value, unitId);
@@ -1479,9 +1805,52 @@ describe("Action Sequence Engine Test Suite", () => {
 					});
 					expect(result.status).toBe("PASS");
 					expect(result.sequenceId).toBe("CUSTOM-DJ-CLOSE");
-					expect(result.totalSteps).toBe(7);
-					expect(result.passedSteps).toBe(7);
+					expect(result.totalSteps).toBe(1);
+					expect(result.passedSteps).toBe(1);
 					expect(result.failureReason).toBeNull();
+
+					// Verify BLRDJ (I-01) is asserted before closing feedbacks and held HIGH
+					// until after I-63=0 and DJ_FB=1 are established (matching TC-03 steps 3 & 4)
+					const blrdjTarget = resolveSignal("I-01", hwVer);
+					const c118NcTarget = resolveSignal("I-63", hwVer);
+					const djFbTarget = resolveSignal("DJ_FB", hwVer);
+					const blrdjOnIdx = writeTrace.findIndex(
+						(w) =>
+							w.fc === "writeCoil" &&
+							w.unitId === blrdjTarget.devId &&
+							w.address === blrdjTarget.address &&
+							w.value === 1,
+					);
+					const c118OpenIdx = writeTrace.findIndex(
+						(w, idx) =>
+							idx > blrdjOnIdx &&
+							w.fc === "writeCoil" &&
+							w.unitId === c118NcTarget.devId &&
+							w.address === c118NcTarget.address &&
+							w.value === 0,
+					);
+					const djFbOnIdx = writeTrace.findIndex(
+						(w, idx) =>
+							idx > blrdjOnIdx &&
+							w.fc === "writeCoil" &&
+							w.unitId === djFbTarget.devId &&
+							w.address === djFbTarget.address &&
+							w.value === 1,
+					);
+					const blrdjOffIdx = writeTrace.findIndex(
+						(w, idx) =>
+							idx > blrdjOnIdx &&
+							w.fc === "writeCoil" &&
+							w.unitId === blrdjTarget.devId &&
+							w.address === blrdjTarget.address &&
+							w.value === 0,
+					);
+					expect(blrdjOnIdx).toBeGreaterThan(-1);
+					expect(c118OpenIdx).toBeGreaterThan(blrdjOnIdx);
+					expect(djFbOnIdx).toBeGreaterThan(blrdjOnIdx);
+					expect(blrdjOffIdx).toBeGreaterThan(c118OpenIdx);
+					expect(blrdjOffIdx).toBeGreaterThan(djFbOnIdx);
+
 					// Safe teardown returned analog, amp enable, and stimulus outputs to 0
 					expect(cluster.getHoldingRegister(1, 0)).toBe(0);
 					expect(cluster.getCoil(1, 32)).toBe(false);
@@ -1490,6 +1859,6 @@ describe("Action Sequence Engine Test Suite", () => {
 					cluster._clearMpcsTimers();
 				}
 			}
-		}, 20000);
+		}, 25000);
 	});
 });

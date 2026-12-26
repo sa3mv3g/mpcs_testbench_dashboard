@@ -1579,7 +1579,23 @@ ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 
 ipcMain.handle("sequence:stop", async () => {
 	log.info("[IPC] sequence:stop — user requested abort");
-	return await sequenceRunner.abort();
+	return await sequenceRunner.stop();
+});
+
+ipcMain.handle("sequence:pause", async (event, message) => {
+	log.info(
+		`[IPC] sequence:pause — user requested pause${message ? ` (${message})` : ""}`,
+	);
+	return sequenceRunner.pause(message);
+});
+
+ipcMain.handle("sequence:resume", async () => {
+	log.info("[IPC] sequence:resume — user requested resume");
+	return sequenceRunner.resume();
+});
+
+ipcMain.handle("sequence:status", async () => {
+	return sequenceRunner.getStatus();
 });
 
 ipcMain.handle(

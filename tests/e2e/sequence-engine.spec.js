@@ -1040,4 +1040,167 @@ test.describe("Sequence Engine E2E Tests", () => {
 			fs.rmSync(tmpDir, { recursive: true, force: true });
 		}
 	});
+
+	test("should pause custom sequence via bench.pause(), hold energized coil, resume to PASS, and support Emergency Stop while paused", async () => {
+		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mpcs-e2e-pause-"));
+		const pauseCustomPath = path.join(tmpDir, "pause_inspect_sequence.js");
+
+		fs.writeFileSync(
+			pauseCustomPath,
+			`module.exports = {
+	id: "CUSTOM-PAUSE-01",
+	name: "Custom Pause Inspection Sequence",
+	type: "positive",
+	description: "Energizes I-00, pauses for inspection, then energizes I-01 after resume",
+	steps: [
+		{
+			name: "Step 1: Energize I-00 and pause for inspection",
+			run: async (bench) => {
+				await bench.set("I-00", 1, "Energize coil 1 before pause");
+				await bench.pause("Inspect coil");
+			},
+		},
+		{
+			name: "Step 2: Energize I-01 after resume",
+			run: async (bench) => {
+				await bench.set("I-01", 1, "Energize coil 2 after resume");
+				await bench.wait(80);
+			},
+		},
+	],
+};`,
+			"utf8",
+		);
+
+		try {
+			await window.locator("#tab-sequence").click();
+			await expect(window.locator("#btn-pause-resume-seq")).toBeVisible();
+			await expect(window.locator("#btn-pause-resume-seq")).toBeDisabled();
+			await expect(window.locator("#seq-pause-banner")).toBeHidden();
+
+			// Import the custom pause sequence
+			await electronApp.evaluate(({ dialog }, targetPath) => {
+				dialog.showOpenDialog = async () => ({
+					canceled: false,
+					filePaths: [targetPath],
+				});
+			}, pauseCustomPath);
+
+			await window.locator("#btn-clear-seq-log").click();
+			await window.locator("#btn-import-custom-seq").click();
+			await expect(window.locator("#seq-select")).toHaveValue(
+				"CUSTOM-PAUSE-01",
+				{ timeout: 5000 },
+			);
+
+			await window.locator("#seq-hw-version").selectOption("v2");
+			simulatorCluster.expectedRedundantVersion = "v2";
+
+			// --- Part A: Pause via bench.pause("Inspect coil") -> Resume via #btn-pause-resume-seq -> PASS + Safe Teardown ---
+			const i01BeforeRun1 = simulatorCluster.getWriteHistory(1, 1).length;
+			await window.locator("#btn-start-seq").click();
+
+			if (await window.locator("#modal-test-metadata").isVisible()) {
+				await window.locator("#input-mpcs-serial").fill("TEST-MPCS-001");
+				await window.locator("#input-loco-number").fill("TEST-LOCO-001");
+				await window.locator("#input-tested-by").fill("Test Engineer");
+				await window.locator("#input-tester-id").fill("TE-001");
+				await window.locator("#btn-modal-proceed").click();
+			}
+
+			// Verify PAUSED badge, visible pause banner with message, and Resume button state
+			await expect(window.locator("#seq-verdict-badge")).toHaveText("PAUSED", {
+				timeout: 10000,
+			});
+			await expect(window.locator("#seq-pause-banner")).toBeVisible();
+			await expect(window.locator("#seq-pause-banner")).toContainText(
+				"Inspect coil",
+			);
+			await expect(window.locator("#btn-pause-resume-seq")).toBeEnabled();
+			await expect(window.locator("#btn-pause-resume-seq")).toContainText(
+				"Resume",
+			);
+			await expect(window.locator("#btn-pause-resume-seq")).toHaveClass(
+				/is-paused/,
+			);
+			await expect(window.locator("#btn-stop-seq")).toBeVisible();
+			await expect(window.locator("#btn-stop-seq")).toBeEnabled();
+
+			// Verify IPC status reflects pause state
+			const pausedStatus = await window.evaluate(() =>
+				window.api.getSequenceStatus(),
+			);
+			expect(pausedStatus).toMatchObject({
+				isRunning: true,
+				isPaused: true,
+				pauseMessage: "Inspect coil",
+			});
+
+			// Verify first coil (I-00 / Board 1 Coil 0) is held energized while second coil (I-01 / Board 1 Coil 1) has NOT fired yet
+			expect(simulatorCluster.getCoil(1, 0)).toBe(true);
+			expect(simulatorCluster.getCoil(1, 1)).toBe(false);
+			expect(
+				simulatorCluster
+					.getWriteHistory(1, 1)
+					.slice(i01BeforeRun1)
+					.some((w) => Boolean(w.value) === true),
+			).toBe(false);
+
+			// Click Resume button
+			await window.locator("#btn-pause-resume-seq").click();
+
+			// Sequence completes with PASS, pause banner hides, and Safe Teardown clears both coils
+			await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
+				timeout: 10000,
+			});
+			await expect(window.locator("#seq-pause-banner")).toBeHidden();
+			await expect(window.locator("#btn-pause-resume-seq")).toBeDisabled();
+			await expect(window.locator("#btn-pause-resume-seq")).toContainText(
+				"Pause",
+			);
+
+			const i01Run1Writes = simulatorCluster
+				.getWriteHistory(1, 1)
+				.slice(i01BeforeRun1);
+			expect(i01Run1Writes.some((w) => Boolean(w.value) === true)).toBe(true);
+			expect(simulatorCluster.getCoil(1, 0)).toBe(false);
+			expect(simulatorCluster.getCoil(1, 1)).toBe(false);
+
+			const run1Log = await window.locator("#seq-log-box").textContent();
+			expect(run1Log).toContain("[Harness] PAUSED: Inspect coil");
+			expect(run1Log).toContain("[Harness] RESUMED");
+
+			// --- Part B: Emergency Stop (#btn-stop-seq) while paused aborts cleanly & de-energizes held coils ---
+			const i01BeforeRun2 = simulatorCluster.getWriteHistory(1, 1).length;
+			await window.locator("#btn-start-seq").click();
+
+			await expect(window.locator("#seq-verdict-badge")).toHaveText("PAUSED", {
+				timeout: 10000,
+			});
+			await expect(window.locator("#seq-pause-banner")).toBeVisible();
+			expect(simulatorCluster.getCoil(1, 0)).toBe(true);
+			expect(simulatorCluster.getCoil(1, 1)).toBe(false);
+
+			// Click Emergency Stop while paused
+			await window.locator("#btn-stop-seq").click();
+
+			await expect(window.locator("#seq-verdict-badge")).toHaveText("ABORTED", {
+				timeout: 10000,
+			});
+			await expect(window.locator("#seq-pause-banner")).toBeHidden();
+			await expect(window.locator("#btn-pause-resume-seq")).toBeDisabled();
+
+			// Held coil I-00 must be de-energized by Safe Teardown and I-01 must never have fired in Run 2
+			expect(simulatorCluster.getCoil(1, 0)).toBe(false);
+			expect(simulatorCluster.getCoil(1, 1)).toBe(false);
+			expect(
+				simulatorCluster
+					.getWriteHistory(1, 1)
+					.slice(i01BeforeRun2)
+					.some((w) => Boolean(w.value) === true),
+			).toBe(false);
+		} finally {
+			fs.rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
 });
