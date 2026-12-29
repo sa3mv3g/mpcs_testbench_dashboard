@@ -101,6 +101,9 @@ module.exports = {
 					within: 3000,
 					desc: "O-28 (LSDJ) extinguished (DJ Closed & Sustained)",
 				});
+				await bench.pause(
+					"DJ closed & LSDJ extinguished — inspect hardware, then click Resume to finish",
+				);
 			},
 		},
 	],

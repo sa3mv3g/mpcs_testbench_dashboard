@@ -1281,14 +1281,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 			btnPauseResumeSeq.disabled = false;
 			btnPauseResumeSeq.classList.add("is-paused");
 			btnPauseResumeSeq.innerHTML = "<span>▶</span> Resume";
+			btnPauseResumeSeq.title = "Resume paused sequence execution";
 		} else if (mode === "running") {
 			btnPauseResumeSeq.disabled = false;
 			btnPauseResumeSeq.classList.remove("is-paused");
 			btnPauseResumeSeq.innerHTML = "<span>⏸</span> Pause";
+			btnPauseResumeSeq.title = "Pause sequence execution";
 		} else {
 			btnPauseResumeSeq.disabled = true;
 			btnPauseResumeSeq.classList.remove("is-paused");
 			btnPauseResumeSeq.innerHTML = "<span>⏸</span> Pause";
+			btnPauseResumeSeq.title = "Pause or resume sequence execution";
 		}
 	};
 
@@ -1742,11 +1745,26 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (!isSeqRunning || !window.api) return;
 			if (isSeqPaused) {
 				if (window.api.resumeSequence) {
-					await window.api.resumeSequence();
+					btnPauseResumeSeq.disabled = true;
+					try {
+						const res = await window.api.resumeSequence();
+						if (res && res.success === false && isSeqPaused) {
+							btnPauseResumeSeq.disabled = false;
+						}
+					} catch (err) {
+						appendSeqLog(`[ERROR] Failed to resume sequence: ${err.message}`);
+						if (isSeqPaused) {
+							btnPauseResumeSeq.disabled = false;
+						}
+					}
 				}
 			} else if (window.api.pauseSequence) {
 				appendSeqLog(">>> OPERATOR REQUESTED PAUSE <<<");
-				await window.api.pauseSequence("Paused by operator");
+				try {
+					await window.api.pauseSequence("Paused by operator");
+				} catch (err) {
+					appendSeqLog(`[ERROR] Failed to pause sequence: ${err.message}`);
+				}
 			}
 		});
 	}
@@ -1775,6 +1793,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 			isSeqPaused = false;
 			setPauseButtonState("running");
 			hidePauseBanner();
+			if (btnStartSeq) btnStartSeq.style.display = "none";
+			if (btnImportCustomSeq) btnImportCustomSeq.disabled = true;
+			if (btnStopSeq) {
+				btnStopSeq.style.display = "inline-flex";
+				btnStopSeq.disabled = false;
+			}
 			if (seqVerdictBadge) {
 				seqVerdictBadge.textContent = "RUNNING";
 				seqVerdictBadge.style.backgroundColor = "#0284c7";
@@ -1785,8 +1809,48 @@ document.addEventListener("DOMContentLoaded", async () => {
 		});
 	}
 
+	if (window.api && window.api.onSequencePauseState) {
+		window.api.onSequencePauseState((data) => {
+			const paused = Boolean(data && data.paused);
+			if (paused) {
+				isSeqRunning = true;
+				isSeqPaused = true;
+				const msg =
+					(data && data.message) ||
+					"Paused for inspection. Click Resume to continue.";
+				setPauseButtonState("paused");
+				showPauseBanner(msg);
+				if (btnStopSeq) {
+					btnStopSeq.style.display = "inline-flex";
+					btnStopSeq.disabled = false;
+				}
+				if (seqVerdictBadge) {
+					seqVerdictBadge.textContent = "PAUSED";
+					seqVerdictBadge.style.backgroundColor = "#d97706";
+				}
+				if (seqStatusText) {
+					seqStatusText.textContent = `Paused: ${msg}`;
+				}
+			} else {
+				isSeqPaused = false;
+				hidePauseBanner();
+				if (isSeqRunning) {
+					setPauseButtonState("running");
+					if (seqVerdictBadge) {
+						seqVerdictBadge.textContent = "RUNNING";
+						seqVerdictBadge.style.backgroundColor = "#0284c7";
+					}
+					if (seqStatusText) {
+						seqStatusText.textContent = "Resumed execution...";
+					}
+				}
+			}
+		});
+	}
+
 	if (window.api && window.api.onSequencePaused) {
 		window.api.onSequencePaused((data) => {
+			isSeqRunning = true;
 			isSeqPaused = true;
 			const msg = (data && data.message) || "Paused for inspection";
 			setPauseButtonState("paused");
@@ -1809,7 +1873,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (window.api && window.api.onSequenceResumed) {
 		window.api.onSequenceResumed((data) => {
 			isSeqPaused = false;
-			setPauseButtonState("running");
+			if (isSeqRunning) {
+				setPauseButtonState("running");
+			}
 			hidePauseBanner();
 			if (seqVerdictBadge) {
 				seqVerdictBadge.textContent = "RUNNING";

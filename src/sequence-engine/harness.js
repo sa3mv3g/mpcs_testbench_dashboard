@@ -41,6 +41,7 @@ class TestbenchHarness {
 	 * @param {Function} options.isAborted - Function returning boolean if test was aborted
 	 * @param {Function} options.onStepProgress - Callback for real-time progress events
 	 * @param {Function} options.onPauseStateChange - Callback for pause/resume state transitions ({ paused, message })
+	 * @param {boolean} [options.skipPauses=false] - Skip bench.pause() calls (for non-interactive runs)
 	 */
 	constructor(options = {}) {
 		this.directWrite = options.directWrite;
@@ -50,6 +51,7 @@ class TestbenchHarness {
 		this.isAborted = options.isAborted || (() => false);
 		this.onStepProgress = options.onStepProgress || (() => {});
 		this.onPauseStateChange = options.onPauseStateChange || (() => {});
+		this.skipPauses = !!options.skipPauses;
 		this.hardwareVersion =
 			options.hardwareVersion !== undefined && options.hardwareVersion !== null
 				? assertHardwareVersion(options.hardwareVersion)
@@ -67,14 +69,12 @@ class TestbenchHarness {
 
 		// Pause & abort control state
 		this._aborted = false;
-		this._isPaused = false;
+		this.isPaused = false;
+		this._pauseResolve = null;
+		this._pauseReject = null;
+		this._pausePromise = null;
 		this._pauseRequested = false;
 		this._pauseMessage = null;
-		this._pauseDeferred = null;
-	}
-
-	get isPaused() {
-		return this._isPaused;
 	}
 
 	get pauseMessage() {
@@ -97,78 +97,80 @@ class TestbenchHarness {
 			const msg = this._pauseMessage || "Paused by operator";
 			this._pauseRequested = false;
 			await this.pause(msg);
-		} else if (this._pauseDeferred) {
-			await this._pauseDeferred.promise;
+		} else if (this._pausePromise) {
+			await this._pausePromise;
 		}
 	}
 
 	/**
-	 * Pause sequence execution for technician inspection until resume() or abort() is called.
+	 * Pause sequence execution for technician inspection until resume() or abortPause()/abort() is called.
 	 *
-	 * @param {string} [message="Paused for inspection"] - Technician inspection prompt
+	 * @param {string} [message="Paused for inspection. Click Resume to continue."] - Technician inspection prompt
 	 */
-	async pause(message = "Paused for inspection") {
+	async pause(message = "Paused for inspection. Click Resume to continue.") {
 		this._checkAbort();
 		const pauseMsg =
 			typeof message === "string" && message.trim().length > 0
 				? message.trim()
-				: "Paused for inspection";
+				: "Paused for inspection. Click Resume to continue.";
 
-		if (this._pauseDeferred) {
-			return this._pauseDeferred.promise;
+		if (this.skipPauses) {
+			this.log(`PAUSE SKIPPED: ${pauseMsg}`);
+			return;
+		}
+
+		if (this._pausePromise) {
+			return this._pausePromise;
 		}
 
 		this._pauseRequested = false;
-		this._isPaused = true;
+		this.isPaused = true;
 		this._pauseMessage = pauseMsg;
 
 		this.log(`PAUSED: ${pauseMsg}`);
 		this.onPauseStateChange({ paused: true, message: pauseMsg });
 
-		// Guard against synchronous abort triggered inside onPauseStateChange
-		if (this._aborted || this.isAborted()) {
-			this._isPaused = false;
+		let abortCheckTimer = null;
+		try {
+			// Guard against synchronous abort triggered inside onPauseStateChange
+			this._checkAbort();
+
+			const pausePromise = new Promise((resolve, reject) => {
+				this._pauseResolve = resolve;
+				this._pauseReject = reject;
+
+				// Poll external isAborted() every 50ms as a safety net while paused
+				abortCheckTimer = setInterval(() => {
+					if (this._aborted || this.isAborted()) {
+						if (this._pauseReject) {
+							const rejectPause = this._pauseReject;
+							this._pauseResolve = null;
+							this._pauseReject = null;
+							rejectPause(
+								new AbortError(
+									"Test sequence aborted by operator / emergency stop.",
+								),
+							);
+						}
+					}
+				}, 50);
+			});
+
+			this._pausePromise = pausePromise;
+			await pausePromise;
+		} finally {
+			if (abortCheckTimer !== null) {
+				clearInterval(abortCheckTimer);
+				abortCheckTimer = null;
+			}
+			this.isPaused = false;
 			this._pauseRequested = false;
 			this._pauseMessage = null;
-			throw new AbortError(
-				"Test sequence aborted by operator / emergency stop.",
-			);
+			this._pauseResolve = null;
+			this._pauseReject = null;
+			this._pausePromise = null;
+			this.onPauseStateChange({ paused: false, message: null });
 		}
-
-		let intervalId = null;
-		const cleanup = () => {
-			if (intervalId !== null) {
-				clearInterval(intervalId);
-				intervalId = null;
-			}
-		};
-
-		const promise = new Promise((resolve, reject) => {
-			this._pauseDeferred = { resolve, reject, cleanup, promise: null };
-
-			// Poll external isAborted() in case caller aborts via callback without calling harness.abort()
-			intervalId = setInterval(() => {
-				if (this._aborted || this.isAborted()) {
-					cleanup();
-					if (this._pauseDeferred) {
-						this._pauseDeferred = null;
-					}
-					this._isPaused = false;
-					this._pauseRequested = false;
-					this._pauseMessage = null;
-					reject(
-						new AbortError(
-							"Test sequence aborted by operator / emergency stop.",
-						),
-					);
-				}
-			}, 50);
-		});
-
-		if (this._pauseDeferred) {
-			this._pauseDeferred.promise = promise;
-		}
-		return promise;
 	}
 
 	/**
@@ -180,7 +182,7 @@ class TestbenchHarness {
 		if (this._aborted || this.isAborted()) {
 			return false;
 		}
-		if (this._isPaused) {
+		if (this.isPaused) {
 			return true;
 		}
 		const pauseMsg =
@@ -196,15 +198,11 @@ class TestbenchHarness {
 	 * Resume execution from an active pause or cancel a pending pause request.
 	 */
 	resume() {
-		if (this._pauseDeferred) {
-			const { resolve, cleanup } = this._pauseDeferred;
-			this._pauseDeferred = null;
-			if (cleanup) cleanup();
-			this._isPaused = false;
-			this._pauseRequested = false;
-			this._pauseMessage = null;
-			this.log("RESUMED");
-			this.onPauseStateChange({ paused: false, message: null });
+		if (this.isPaused && this._pauseResolve) {
+			const resolve = this._pauseResolve;
+			this._pauseResolve = null;
+			this._pauseReject = null;
+			this.log("RESUMED by operator.");
 			resolve();
 			return true;
 		}
@@ -217,21 +215,28 @@ class TestbenchHarness {
 	}
 
 	/**
+	 * Immediately reject an active pause with AbortError.
+	 */
+	abortPause() {
+		if (this.isPaused && this._pauseReject) {
+			const reject = this._pauseReject;
+			this._pauseResolve = null;
+			this._pauseReject = null;
+			reject(
+				new AbortError("Test sequence aborted by operator / emergency stop."),
+			);
+		}
+	}
+
+	/**
 	 * Immediately abort the harness and unblock any active pause with AbortError.
 	 */
 	abort() {
 		this._aborted = true;
 		this._pauseRequested = false;
-		this._isPaused = false;
+		this.abortPause();
+		this.isPaused = false;
 		this._pauseMessage = null;
-		if (this._pauseDeferred) {
-			const { reject, cleanup } = this._pauseDeferred;
-			this._pauseDeferred = null;
-			if (cleanup) cleanup();
-			reject(
-				new AbortError("Test sequence aborted by operator / emergency stop."),
-			);
-		}
 	}
 
 	/**
@@ -339,7 +344,7 @@ class TestbenchHarness {
 		let start = Date.now();
 		while (Date.now() - start < ms) {
 			this._checkAbort();
-			if (this._pauseRequested || this._pauseDeferred) {
+			if (this._pauseRequested || this._pausePromise) {
 				const pausedAt = Date.now();
 				await this._checkPause();
 				start += Date.now() - pausedAt;
@@ -393,7 +398,7 @@ class TestbenchHarness {
 
 		while (Date.now() - startTime <= timeoutMs) {
 			this._checkAbort();
-			if (this._pauseRequested || this._pauseDeferred) {
+			if (this._pauseRequested || this._pausePromise) {
 				const pausedAt = Date.now();
 				await this._checkPause();
 				startTime += Date.now() - pausedAt;
@@ -480,7 +485,7 @@ class TestbenchHarness {
 
 		while (Date.now() - startTime <= timeoutMs) {
 			this._checkAbort();
-			if (this._pauseRequested || this._pauseDeferred) {
+			if (this._pauseRequested || this._pausePromise) {
 				const pausedAt = Date.now();
 				await this._checkPause();
 				startTime += Date.now() - pausedAt;
@@ -569,7 +574,7 @@ class TestbenchHarness {
 	 */
 	async teardown() {
 		this._pauseRequested = false;
-		this._isPaused = false;
+		this.isPaused = false;
 		this._pauseMessage = null;
 		this.log(
 			"Executing Post-Sequence Safe Teardown (analog -> amp enable -> digital outputs to 0)...",

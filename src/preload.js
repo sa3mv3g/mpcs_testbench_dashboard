@@ -109,6 +109,10 @@ contextBridge.exposeInMainWorld("api", {
 		ipcRenderer.removeAllListeners("sequence:resumed");
 		ipcRenderer.on("sequence:resumed", (event, data) => callback(data));
 	},
+	onSequencePauseState: (callback) => {
+		ipcRenderer.removeAllListeners("sequence:pause-state");
+		ipcRenderer.on("sequence:pause-state", (event, data) => callback(data));
+	},
 	onSequenceFinished: (callback) => {
 		ipcRenderer.removeAllListeners("sequence:finished");
 		ipcRenderer.on("sequence:finished", (event, data) => callback(data));

@@ -718,6 +718,24 @@ test.describe("Sequence Engine E2E Tests", () => {
 				await window.locator("#btn-modal-proceed").click();
 			}
 
+			if (tc.id === "TC-03") {
+				await expect(window.locator("#seq-verdict-badge")).toHaveText(
+					/^(PAUSED|PASS)$/,
+					{ timeout: tc.timeoutMs },
+				);
+				if (
+					(await window.locator("#seq-verdict-badge").textContent())?.trim() ===
+					"PAUSED"
+				) {
+					const visibleResumeButtons = window.locator(
+						".seq-toolbar-actions button:visible",
+						{ hasText: /Resume/i },
+					);
+					await expect(visibleResumeButtons).toHaveCount(1);
+					await visibleResumeButtons.click();
+				}
+			}
+
 			await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
 				timeout: tc.timeoutMs,
 			});
@@ -1074,6 +1092,12 @@ test.describe("Sequence Engine E2E Tests", () => {
 
 		try {
 			await window.locator("#tab-sequence").click();
+			const visibleResumeButtons = window.locator(
+				".seq-toolbar-actions button:visible",
+				{ hasText: /Resume/i },
+			);
+			await expect(window.locator("#btn-seq-resume")).toHaveCount(0);
+			await expect(visibleResumeButtons).toHaveCount(0);
 			await expect(window.locator("#btn-pause-resume-seq")).toBeVisible();
 			await expect(window.locator("#btn-pause-resume-seq")).toBeDisabled();
 			await expect(window.locator("#seq-pause-banner")).toBeHidden();
@@ -1108,7 +1132,7 @@ test.describe("Sequence Engine E2E Tests", () => {
 				await window.locator("#btn-modal-proceed").click();
 			}
 
-			// Verify PAUSED badge, visible pause banner with message, and Resume button state
+			// Verify PAUSED badge, visible pause banner with message, and single Resume button state
 			await expect(window.locator("#seq-verdict-badge")).toHaveText("PAUSED", {
 				timeout: 10000,
 			});
@@ -1116,6 +1140,7 @@ test.describe("Sequence Engine E2E Tests", () => {
 			await expect(window.locator("#seq-pause-banner")).toContainText(
 				"Inspect coil",
 			);
+			await expect(visibleResumeButtons).toHaveCount(1);
 			await expect(window.locator("#btn-pause-resume-seq")).toBeEnabled();
 			await expect(window.locator("#btn-pause-resume-seq")).toContainText(
 				"Resume",
@@ -1146,14 +1171,15 @@ test.describe("Sequence Engine E2E Tests", () => {
 					.some((w) => Boolean(w.value) === true),
 			).toBe(false);
 
-			// Click Resume button
-			await window.locator("#btn-pause-resume-seq").click();
+			// Click the single visible Resume button
+			await visibleResumeButtons.click();
 
 			// Sequence completes with PASS, pause banner hides, and Safe Teardown clears both coils
 			await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
 				timeout: 10000,
 			});
 			await expect(window.locator("#seq-pause-banner")).toBeHidden();
+			await expect(visibleResumeButtons).toHaveCount(0);
 			await expect(window.locator("#btn-pause-resume-seq")).toBeDisabled();
 			await expect(window.locator("#btn-pause-resume-seq")).toContainText(
 				"Pause",
@@ -1178,6 +1204,7 @@ test.describe("Sequence Engine E2E Tests", () => {
 				timeout: 10000,
 			});
 			await expect(window.locator("#seq-pause-banner")).toBeVisible();
+			await expect(visibleResumeButtons).toHaveCount(1);
 			expect(simulatorCluster.getCoil(1, 0)).toBe(true);
 			expect(simulatorCluster.getCoil(1, 1)).toBe(false);
 
@@ -1188,6 +1215,7 @@ test.describe("Sequence Engine E2E Tests", () => {
 				timeout: 10000,
 			});
 			await expect(window.locator("#seq-pause-banner")).toBeHidden();
+			await expect(visibleResumeButtons).toHaveCount(0);
 			await expect(window.locator("#btn-pause-resume-seq")).toBeDisabled();
 
 			// Held coil I-00 must be de-energized by Safe Teardown and I-01 must never have fired in Run 2

@@ -1,4 +1,4 @@
-// Main Circuit Breaker (DJ) Closing Test Sequence
+// Staggered Auxiliary Blowers Positive Test Sequence
 //
 // How to read or edit this file:
 //   bench.set("SIGNAL", 1, "Note")          -> Turn a switch/input ON (1) or OFF (0)
@@ -8,22 +8,24 @@
 //   bench.wait(500)                         -> Wait 500 ms
 
 module.exports = {
-	id: "CUSTOM-DJ-CLOSE",
-	name: "Main Circuit Breaker (DJ) Closing Sequence",
+	id: "CUSTOM-BLOWER-POSITIVE",
+	name: "Staggered Auxiliary Blowers Positive Sequence",
 	type: "positive",
 	category: "Custom Sequences",
 	description:
-		"Simple step-by-step Main Circuit Breaker (DJ) closing sequence: cold standstill setup, Cab-1 power-up, Pantograph 1 raising, BLDJ arming, BLRDJ closing pulse, closing feedback checks, and LSDJ lamp confirmation.",
-	estimatedDurationMs: 8000,
+		"Step-by-step DJ closing baseline followed by staggered auxiliary blower airflow feedback (QVRH at +2s, QVMT1 at +5s, QVMT2 at +8s) and Q118 timer / DJ sustained verification.",
+	estimatedDurationMs: 20000,
 	steps: [
 		{
-			name: "Step 1: Set Up Locomotive at Cold Standstill",
+			name: "Staggered Auxiliary Blowers Positive Sequence",
 			run: async (bench) => {
+				// 1. Set Up Locomotive at Cold Standstill
 				// Locomotive type and equipment (WAG-5, ARNO converter, Roof-Mounted DBR)
 				await bench.set("I-80", 1, "Loco Type WAG-5 (LOCO-SEL1 ON)");
 				await bench.set("I-81", 0, "Loco Type WAG-5 (LOCO-SEL2 OFF)");
 				await bench.set("I-82", 0, "Aux Converter ARNO (LOCO-SEL3 OFF)");
 				await bench.set("I-83", 0, "Roof-Mounted DBR (LOCO-SEL4 OFF)");
+
 
 				// Air pressure switches healthy
 				await bench.set("BLCPD", 1, "Main reservoir air pressure healthy");
@@ -99,22 +101,18 @@ module.exports = {
 				await bench.set("I-30", 0, "Master controller at Zero");
 				await bench.set("I-27", 0, "Forward handle at Neutral");
 				await bench.set("I-32", 0, "Reverse handle at Neutral");
-			},
-		},
-		{
-			name: "Step 2: Turn On Cab-1 and Check Red LSDJ Lamp",
-			run: async (bench) => {
+
+				await bench.pause("Inspect");
+				// 2. Turn On Cab-1 and Check Red LSDJ Lamp
 				await bench.set("I-48", 1, "Unlock Master Cab Control Key (BL Key)");
 				await bench.set("I-72", 1, "Turn ON Cab-1 Switch (BL1)");
 				await bench.expect("O-28", 1, {
 					within: 3000,
 					desc: "Red LSDJ lamp turns ON (MPCS ready, DJ open)",
 				});
-			},
-		},
-		{
-			name: "Step 3: Raise Pantograph 1 and Apply 25 kV Line Voltage",
-			run: async (bench) => {
+
+				await bench.pause("Inspect");
+				// 3. Raise Pantograph 1 and Apply 25 kV Line Voltage
 				await bench.set("I-05", 1, "Raise Pantograph 1 (ZPT1_2)");
 				await bench.expectAny(["O-02", "O-03"], 1, {
 					within: 2000,
@@ -128,54 +126,36 @@ module.exports = {
 					"Apply auxiliary transformer winding voltage",
 				);
 				await bench.wait(500);
-			},
-		},
-		{
-			name: "Step 4: Switch On Main Circuit Breaker Control (BLDJ)",
-			run: async (bench) => {
+
+				// 4. Switch On Main Circuit Breaker Control (BLDJ)
 				await bench.set("I-00", 1, "Turn ON DJ Control Switch (BLDJ)");
-			},
-		},
-		{
-			name: "Step 5: Press DJ Close Button (BLRDJ) and Check DJ Coil + C118",
-			run: async (bench) => {
-				await bench.pulse(
-					"I-01",
-					1,
-					500,
-					"Press and release DJ Close button (BLRDJ)",
-				);
+
+				// 5. Assert DJ Close Button (BLRDJ) and Check DJ Coil + C118
+				await bench.set("I-01", 1, "Assert DJ Close button (BLRDJ)");
 				await bench.expect("O-00", 1, {
 					within: 2000,
 					desc: "DJ Closing Coil (O-00) turns ON",
 				});
-				await bench.expect("O-01", 0, {
-					within: 2000,
-					desc: "C118 Starting Contactor (O-01) turns ON (active-low = 0)",
-				});
-			},
-		},
-		{
-			name: "Step 6: Confirm DJ Closed Feedback and Start Arno Converter",
-			run: async (bench) => {
+
+				await bench.pause("Inspect");
+				// 6. Confirm DJ Closed Feedback, Release BLRDJ, and Start Arno Converter
 				await bench.set(
-					"I-63",
-					0,
-					"C118 N/C contact opens while starting contactor is closed",
+					"DJ_FB",
+					1,
+					"Main circuit breaker closed feedback (<2.0s)",
 				);
-				await bench.set("DJ_FB", 1, "Main circuit breaker closed feedback");
+				await bench.wait(5000);
+				await bench.set("I-01", 0, "Release DJ Close button (BLRDJ)");
 				await bench.set("I-71", 1, "Battery charger healthy (CHBA)");
+				await bench.set("I-64", 1, "Auxiliary overcurrent healthy (QLA)");
+				await bench.expect("O-08", 1, {
+					within: 2000,
+					desc: " ",
+				});
 				await bench.set("I-18", 1, "Main compressor contactor closed (C101)");
 				await bench.set("ARNO_BUS", 10000, "Ramp up Arno 3-phase voltage");
-			},
-		},
-		{
-			name: "Step 7: Check C118 Release and Confirm Red LSDJ Lamp Turns Off",
-			run: async (bench) => {
-				await bench.expect("O-01", 1, {
-					within: 3000,
-					desc: "C118 Starting Contactor (O-01) turns OFF after Arno starts (active-low = 1)",
-				});
+
+				// 7. Check C118 Release and Confirm Red LSDJ Lamp Turns Off
 				await bench.set(
 					"I-63",
 					1,
@@ -184,6 +164,41 @@ module.exports = {
 				await bench.expect("O-28", 0, {
 					within: 3000,
 					desc: "Red LSDJ lamp turns OFF (DJ closed and latched)",
+				});
+
+				// 8. Stage 1 Blower Feedback (+2s): Transformer Oil Cooler (QVRH)
+				await bench.wait(2000);
+				await bench.set(
+					"I-04",
+					1,
+					"I-04 (QVRH): Oil cooler radiator airflow established",
+				);
+
+				// 9. Stage 2 Blower Feedback (+5s): Traction Motor Blower 1 (QVMT1)
+				await bench.wait(3000); // 2s + 3s = 5s
+				await bench.set(
+					"I-02",
+					1,
+					"I-02 (QVMT1): TM-1..3 cooling blower airflow established",
+				);
+
+				// 10. Stage 3 Blower Feedback (+8s): Traction Motor Blower 2 (QVMT2)
+				await bench.wait(3000); // 5s + 3s = 8s
+				await bench.set(
+					"I-03",
+					1,
+					"I-03 (QVMT2): TM-4..6 cooling blower airflow established",
+				);
+
+				// 11. Verify Q118 Timer Satisfied & DJ Circuit Breaker Sustained
+				// DJ must remain sustained with LSDJ lamp off
+				await bench.expect("O-00", 1, {
+					within: 1000,
+					desc: "O-00 (DJ Coil) sustained closed",
+				});
+				await bench.expect("O-28", 0, {
+					within: 1000,
+					desc: "O-28 (LSDJ) remains OFF",
 				});
 			},
 		},

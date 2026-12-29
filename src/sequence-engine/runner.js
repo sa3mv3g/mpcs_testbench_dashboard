@@ -93,15 +93,16 @@ class SequenceRunner {
 	 * Resume a paused sequence (or cancel a pending pause request).
 	 */
 	resume() {
-		if (this.state !== "RUNNING" || !this.currentHarness) {
-			return { success: false, message: "No sequence is currently running" };
+		if (
+			this.state === "RUNNING" &&
+			this.currentHarness &&
+			(this.currentHarness.isPaused || this.currentHarness._pauseRequested)
+		) {
+			this.currentHarness.resume();
+			log.info("[SequenceRunner] Operator resumed sequence execution");
+			return { success: true };
 		}
-		const resumed = this.currentHarness.resume();
-		if (!resumed) {
-			return { success: false, message: "Sequence is not paused" };
-		}
-		log.info("[SequenceRunner] Operator resumed sequence execution");
-		return { success: true };
+		return { success: false, message: "Sequence is not currently paused" };
 	}
 
 	/**
@@ -115,6 +116,12 @@ class SequenceRunner {
 		this.abortController.aborted = true;
 		this.isPaused = false;
 		this.pauseMessage = null;
+		if (
+			this.currentHarness?.isPaused &&
+			typeof this.currentHarness.abortPause === "function"
+		) {
+			this.currentHarness.abortPause();
+		}
 		if (
 			this.currentHarness &&
 			typeof this.currentHarness.abort === "function"
@@ -185,6 +192,7 @@ class SequenceRunner {
 			hardwareVersion,
 			locoType: locoSelection.id,
 			locoSelection,
+			skipPauses: !!runOptions.skipPauses,
 			logger: (msg) => {
 				log.info(`[Sequence:${sequenceDef.id}] ${msg}`);
 				this.emitToRenderer("sequence:log", {
@@ -199,6 +207,11 @@ class SequenceRunner {
 			onPauseStateChange: ({ paused, message }) => {
 				this.isPaused = Boolean(paused);
 				this.pauseMessage = paused ? message || null : null;
+				this.emitToRenderer("sequence:pause-state", {
+					sequenceId: sequenceDef.id,
+					paused: Boolean(paused),
+					message: this.pauseMessage,
+				});
 				if (paused) {
 					this.emitToRenderer("sequence:paused", {
 						runId: this.activeRunId,
@@ -207,7 +220,7 @@ class SequenceRunner {
 						stepName: this.currentStepName,
 						message: this.pauseMessage,
 					});
-				} else {
+				} else if (!this.abortController.aborted) {
 					this.emitToRenderer("sequence:resumed", {
 						runId: this.activeRunId,
 						sequenceId: sequenceDef.id,
