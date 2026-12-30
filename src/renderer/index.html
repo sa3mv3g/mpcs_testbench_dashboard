@@ -803,6 +803,109 @@
       white-space: nowrap;
       flex-shrink: 0;
     }
+
+    /* ── WAG-5 Latched Macro Switches Panel ────────────────────────── */
+    .v2-macro-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .v2-macro-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 110px;
+      box-sizing: border-box;
+      padding: 8px 6px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      font-size: 11px;
+      text-align: center;
+      cursor: pointer;
+      user-select: none;
+      position: relative;
+    }
+
+    .v2-macro-btn:hover {
+      border-color: #94a3b8;
+      background: #f1f5f9;
+    }
+
+    .v2-macro-btn.is-busy {
+      cursor: wait;
+      opacity: 0.7;
+    }
+
+    .v2-macro-btn-master {
+      border-color: #0f766e;
+      background: #ecfdf5;
+    }
+
+    .v2-macro-btn-master.macro-on {
+      background: #d1fae5;
+      border-color: #10b981;
+    }
+
+    .macro-off {
+      background: #f1f5f9;
+      color: #64748b;
+      border-color: #cbd5e0;
+    }
+
+    .macro-on {
+      background: #d1fae5;
+      color: #065f46;
+      border-color: #10b981;
+    }
+
+    .macro-partial {
+      background: #fef3c7;
+      color: #92400e;
+      border-color: #f59e0b;
+    }
+
+    .v2-macro-subgroup {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 4px 0;
+      padding: 6px;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e0;
+      border-radius: 6px;
+    }
+
+    .v2-macro-subgroup-title {
+      font-size: 10px;
+      font-weight: 600;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+
+    .macro-state-pill {
+      font-size: 9px;
+      font-weight: bold;
+      padding: 1px 6px;
+      border-radius: 8px;
+      margin-top: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    .macro-state-pill.off { background: #e2e8f0; color: #64748b; }
+    .macro-state-pill.on { background: #d1fae5; color: #065f46; }
+    .macro-state-pill.partial { background: #fef3c7; color: #92400e; }
+    .macro-state-pill.safe { background: #d1fae5; color: #065f46; }
+    .macro-state-pill.high { background: #fef3c7; color: #92400e; }
+
+    .v2-macro-btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
   </style>
 </head>
 
@@ -882,6 +985,32 @@
       <div style="height: 24px; width: 1px; background-color: #ccc; margin: 0 4px;"></div>
 
       <button type="button" class="action-btn active" id="btn-manual-interlock" style="background-color: #0f766e; color: #fff; font-weight: bold; border: 1px solid #115e59; border-radius: 4px; padding: 6px 12px;" title="When enabled, toggling any primary/redundant switch automatically mirrors its redundant twin for the active V2/V3 spec">🔗 Redundant Interlock: ON</button>
+    </div>
+
+    <!-- WAG-5 Latched Macro Switches Panel -->
+    <div id="v2-macro-panel" style="box-sizing: border-box; width: 100%; max-width: 100%; margin-top: 12px;">
+      <div class="v2-macro-header" role="button" id="btn-toggle-macro-panel" aria-pressed="false" aria-controls="v2-macro-body" style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #e2e8f0; border: 1px solid #cbd5e0; border-radius: 6px; cursor: pointer; user-select: none; font-weight: 600; font-size: 13px; color: #1e293b;">
+        <span id="macro-panel-icon">▾</span>
+        <span id="macro-panel-title">WAG-5 Latched Macro Switches</span>
+        <span id="macro-panel-summary" style="margin-left: auto; font-size: 11px; color: #64748b; background: #fff; padding: 2px 8px; border-radius: 10px; border: 1px solid #cbd5e0;">—</span>
+      </div>
+      <div id="v2-macro-body">
+        <!-- Section A — Initial Healthy Inputs (Always ON) -->
+        <div class="v2-macro-section" style="margin-top: 10px; border: 1px solid #cbd5e0; border-radius: 6px; background: #fff;">
+          <div class="v2-macro-section-header" style="padding: 8px 12px; background: #f1f5f9; border-bottom: 1px solid #cbd5e0; font-weight: 600; font-size: 12px; color: #334155; display: flex; align-items: center; gap: 8px;">
+            <span style="color: #0f766e;">●</span> Section A — Initial Healthy Inputs (Always ON)
+          </div>
+          <div class="v2-macro-grid" id="macro-grid-initial-healthy" style="display: flex; flex-wrap: wrap; gap: 6px; padding: 10px;"></div>
+        </div>
+
+        <!-- Section B — Multi-DI Control Switches -->
+        <div class="v2-macro-section" style="margin-top: 10px; border: 1px solid #cbd5e0; border-radius: 6px; background: #fff;">
+          <div class="v2-macro-section-header" style="padding: 8px 12px; background: #f1f5f9; border-bottom: 1px solid #cbd5e0; font-weight: 600; font-size: 12px; color: #334155; display: flex; align-items: center; gap: 8px;">
+            <span style="color: #0f766e;">●</span> Section B — Multi-DI Control Switches
+          </div>
+          <div class="v2-macro-grid" id="macro-grid-multi-di" style="display: flex; flex-wrap: wrap; gap: 6px; padding: 10px;"></div>
+        </div>
+      </div>
     </div>
     <div id="manual-dashboard-v2-content">
 
@@ -2321,6 +2450,7 @@
   <div id="bottom-status-bar">Ready</div>
 
   <script src="./dashboard-exporter.js"></script>
+  <script src="./macro-switches.js"></script>
   <script src="./switch-sprites.js"></script>
   <script src="./webaudio-controls.js"></script>
   <script src="./renderer.js"></script>

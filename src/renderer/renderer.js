@@ -504,93 +504,291 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 	};
 
+	// --- WAG-5 Latched Macro Switches (Manual Dashboard v2) ---
+	const MS = window.MacroSwitches;
+	const MACRO_COLLAPSE_KEY = "manual_dashboard_macros_collapsed";
+	let isMacroWriteInFlight = false;
+
+	const readCurrentDoSwitchStates = () => {
+		const states = {};
+		document.querySelectorAll(".v2-do-switch").forEach((sw) => {
+			if (sw.id.startsWith("do-")) states[sw.id] = sw.value ? 1 : 0;
+		});
+		return states;
+	};
+
+	const syncAllMacroSwitchStates = () => {
+		if (!MS) return;
+		const states = MS.evaluateAllMacroStates(readCurrentDoSwitchStates());
+		let onCount = 0;
+		let partialCount = 0;
+		for (const def of MS.MACRO_DEFINITIONS) {
+			const state = states[def.id];
+			if (state === "on") onCount++;
+			else if (state === "partial") partialCount++;
+
+			const btn = document.getElementById(`macro-${def.id}`);
+			if (!btn) continue;
+			btn.dataset.state = state;
+			btn.setAttribute("aria-pressed", state === "on" ? "true" : "false");
+			btn.classList.remove("macro-on", "macro-partial", "macro-off");
+			btn.classList.add(`macro-${state}`);
+
+			const pill = btn.querySelector(".macro-state-pill");
+			if (pill) {
+				const pillText = def.enforceOnly
+					? { on: "SAFE", partial: "PARTIAL", off: "HIGH" }
+					: { on: "ON", partial: "PARTIAL", off: "OFF" };
+				const pillClass = def.enforceOnly
+					? { on: "safe", partial: "partial", off: "high" }
+					: { on: "on", partial: "partial", off: "off" };
+				pill.textContent = pillText[state];
+				pill.className = `macro-state-pill ${pillClass[state]}`;
+			}
+		}
+		const summary = document.getElementById("macro-panel-summary");
+		if (summary) {
+			summary.textContent = `${onCount} ON | ${partialCount} PARTIAL | ${MS.MACRO_DEFINITIONS.length} macros`;
+		}
+	};
+
+	const createMacroButton = (def) => {
+		const btn = document.createElement("button");
+		btn.type = "button";
+		btn.id = `macro-${def.id}`;
+		btn.dataset.macroId = def.id;
+		btn.className = def.isMaster
+			? "v2-macro-btn v2-macro-btn-master"
+			: "v2-macro-btn";
+		btn.title = MS.formatMacroTooltip(def.id);
+		btn.setAttribute("aria-pressed", "false");
+
+		const name = document.createElement("span");
+		name.className = "macro-name";
+		name.style.fontWeight = "600";
+		name.textContent = def.label;
+
+		const meta = document.createElement("span");
+		meta.className = "macro-meta";
+		meta.style.fontSize = "9px";
+		meta.style.color = "#64748b";
+		meta.textContent = `${Object.keys(def.onPins).length} pins`;
+
+		const pill = document.createElement("span");
+		pill.className = "macro-state-pill off";
+		pill.textContent = "OFF";
+
+		btn.append(name, meta, pill);
+		btn.addEventListener("click", () => handleMacroClick(def.id));
+		return btn;
+	};
+
+	const renderMacroButtons = () => {
+		if (!MS) return;
+		const gridInitial = document.getElementById("macro-grid-initial-healthy");
+		const gridMultiDi = document.getElementById("macro-grid-multi-di");
+		if (!gridInitial || !gridMultiDi) return;
+		gridInitial.innerHTML = "";
+		gridMultiDi.innerHTML = "";
+
+		const subgroupRows = {};
+		for (const def of MS.MACRO_DEFINITIONS) {
+			const btn = createMacroButton(def);
+			if (def.section === "initial-healthy") {
+				gridInitial.appendChild(btn);
+			} else if (!def.subgroup) {
+				gridMultiDi.appendChild(btn);
+			} else {
+				if (!subgroupRows[def.subgroup]) {
+					const wrapper = document.createElement("div");
+					wrapper.className = "v2-macro-subgroup";
+					const title = document.createElement("div");
+					title.className = "v2-macro-subgroup-title";
+					title.textContent = def.subgroup;
+					const row = document.createElement("div");
+					row.className = "v2-macro-grid";
+					wrapper.append(title, row);
+					gridMultiDi.appendChild(wrapper);
+					subgroupRows[def.subgroup] = row;
+				}
+				subgroupRows[def.subgroup].appendChild(btn);
+			}
+		}
+		syncAllMacroSwitchStates();
+	};
+
+	const setMacroFeedbackDot = (guiId, cls, label) => {
+		const dot = document.getElementById(getFeedbackDotId(guiId));
+		if (!dot) return;
+		dot.className = cls ? `v2-feedback-dot ${cls}` : "v2-feedback-dot";
+		dot.title = `State: ${label}`;
+	};
+
+	const handleMacroClick = async (macroId) => {
+		if (!MS) return;
+		if (isMacroWriteInFlight) {
+			window.showStatus("A macro write is already in progress", true);
+			return;
+		}
+		isMacroWriteInFlight = true;
+		const macroButtons = Array.from(document.querySelectorAll(".v2-macro-btn"));
+		for (const b of macroButtons) b.classList.add("is-busy");
+
+		try {
+			const current = MS.evaluateMacroState(
+				macroId,
+				readCurrentDoSwitchStates(),
+			);
+			const nextState = MS.getNextMacroToggleState(macroId, current);
+			const plan = MS.computeMacroWritePlan(macroId, nextState);
+			const devices = await window.api.getDevices();
+
+			await MS.executeMacroPlan(plan, {
+				getDevices: () => devices,
+				getCurrentPinValue: (guiId) => {
+					const el = document.getElementById(guiId);
+					return el ? Number(el.value) : 0;
+				},
+				setDesiredStatesBatch: (entries) =>
+					window.api.setDesiredStatesBatch(entries),
+				setDesiredState: (guiId, value) =>
+					window.api.setDesiredState(guiId, value),
+				setFeedbackDotPending: (guiId) =>
+					setMacroFeedbackDot(guiId, "pending", "PENDING"),
+				clearFeedbackDot: (guiId) => setMacroFeedbackDot(guiId, "", "SYNCED"),
+				directWrite: (params) => window.api.directWrite(params),
+				setSwitchValue: (guiId, val) =>
+					setSwitchElementValue(document.getElementById(guiId), val),
+				showStatus: (msg, isError) => window.showStatus(msg, isError),
+			});
+		} catch (err) {
+			window.showStatus(`Macro failed: ${err.message}`, true);
+		} finally {
+			isMacroWriteInFlight = false;
+			for (const b of macroButtons) b.classList.remove("is-busy");
+			syncAllMacroSwitchStates();
+		}
+	};
+
+	const macroPanelBody = document.getElementById("v2-macro-body");
+	const btnToggleMacroPanel = document.getElementById("btn-toggle-macro-panel");
+	const setMacroPanelCollapsed = (collapsed) => {
+		if (macroPanelBody) {
+			macroPanelBody.style.display = collapsed ? "none" : "";
+		}
+		if (btnToggleMacroPanel) {
+			btnToggleMacroPanel.setAttribute("aria-expanded", String(!collapsed));
+		}
+		const icon = document.getElementById("macro-panel-icon");
+		if (icon) icon.textContent = collapsed ? "▸" : "▾";
+		try {
+			localStorage.setItem(MACRO_COLLAPSE_KEY, String(collapsed));
+		} catch (e) {}
+	};
+	if (btnToggleMacroPanel) {
+		btnToggleMacroPanel.addEventListener("click", () => {
+			const isCollapsed =
+				macroPanelBody !== null && macroPanelBody.style.display === "none";
+			setMacroPanelCollapsed(!isCollapsed);
+		});
+	}
+	try {
+		setMacroPanelCollapsed(localStorage.getItem(MACRO_COLLAPSE_KEY) === "true");
+	} catch (e) {}
+
+	renderMacroButtons();
+
 	/* Digital output switches (webaudio-switch) — writeCoil on change */
 	document.querySelectorAll(".v2-do-switch").forEach((sw) => {
 		sw.addEventListener("change", async (e) => {
-			const dev = parseInt(e.target.dataset.dev, 10);
-			const addr = parseInt(e.target.dataset.addr, 10);
-			const val = e.target.value; // webaudio-switch: 0 or 1
-			const prevVal = val ? 0 : 1;
-			const guiId = e.target.id;
+			try {
+				const dev = parseInt(e.target.dataset.dev, 10);
+				const addr = parseInt(e.target.dataset.addr, 10);
+				const val = e.target.value; // webaudio-switch: 0 or 1
+				const prevVal = val ? 0 : 1;
+				const guiId = e.target.id;
 
-			const targetDev = await getDeviceTarget(dev);
-			if (!targetDev) {
-				window.showStatus(
-					`Cannot write: Device ${dev} is not configured or offline`,
-					true,
-				);
-				setSwitchElementValue(e.target, prevVal);
-				return;
-			}
+				const targetDev = await getDeviceTarget(dev);
+				if (!targetDev) {
+					window.showStatus(
+						`Cannot write: Device ${dev} is not configured or offline`,
+						true,
+					);
+					setSwitchElementValue(e.target, prevVal);
+					return;
+				}
 
-			// Mark desired state PENDING before Modbus write so polling loop never treats the new value as MISMATCH
-			await window.api.setDesiredState(guiId, val);
+				// Mark desired state PENDING before Modbus write so polling loop never treats the new value as MISMATCH
+				await window.api.setDesiredState(guiId, val);
 
-			const res = await window.api.directWrite({
-				ip: targetDev.ip,
-				port: targetDev.port,
-				fc: "writeCoil",
-				address: addr,
-				value: !!val,
-				unitId: dev,
-			});
+				const res = await window.api.directWrite({
+					ip: targetDev.ip,
+					port: targetDev.port,
+					fc: "writeCoil",
+					address: addr,
+					value: !!val,
+					unitId: dev,
+				});
 
-			if (!res || !res.success) {
-				await window.api.setDesiredState(guiId, prevVal);
-				const errMsg =
-					res && res.error
-						? res.error
-						: `Device ${dev} is offline or write failed`;
-				window.showStatus(`Cannot write: ${errMsg}`, true);
-				setSwitchElementValue(e.target, prevVal);
-				return;
-			}
+				if (!res || !res.success) {
+					await window.api.setDesiredState(guiId, prevVal);
+					const errMsg =
+						res && res.error
+							? res.error
+							: `Device ${dev} is offline or write failed`;
+					window.showStatus(`Cannot write: ${errMsg}`, true);
+					setSwitchElementValue(e.target, prevVal);
+					return;
+				}
 
-			// Mirror to redundant twin when Manual Redundant Interlock is enabled
-			if (isManualInterlockEnabled && window.api.getRedundantPartners) {
-				const activeVersion = getActiveManualHardwareVersion();
-				if (activeVersion) {
-					try {
-						const partners = await window.api.getRedundantPartners(
-							guiId,
-							activeVersion,
-						);
-						for (const partner of partners) {
-							const partnerEl = document.getElementById(partner.guiId);
-							const partnerDev = await getDeviceTarget(partner.devId);
-							if (!partnerDev) {
-								window.showStatus(
-									`Redundant twin ${partner.tag} (Device ${partner.devId}) is offline`,
-									true,
-								);
-								continue;
+				// Mirror to redundant twin when Manual Redundant Interlock is enabled
+				if (isManualInterlockEnabled && window.api.getRedundantPartners) {
+					const activeVersion = getActiveManualHardwareVersion();
+					if (activeVersion) {
+						try {
+							const partners = await window.api.getRedundantPartners(
+								guiId,
+								activeVersion,
+							);
+							for (const partner of partners) {
+								const partnerEl = document.getElementById(partner.guiId);
+								const partnerDev = await getDeviceTarget(partner.devId);
+								if (!partnerDev) {
+									window.showStatus(
+										`Redundant twin ${partner.tag} (Device ${partner.devId}) is offline`,
+										true,
+									);
+									continue;
+								}
+								// Mark desired state PENDING before Modbus write so polling loop never treats the new value as MISMATCH
+								await window.api.setDesiredState(partner.guiId, val);
+								const pRes = await window.api.directWrite({
+									ip: partnerDev.ip,
+									port: partnerDev.port,
+									fc: "writeCoil",
+									address: partner.address,
+									value: !!val,
+									unitId: partner.devId,
+								});
+								if (pRes && pRes.success) {
+									setSwitchElementValue(partnerEl, val ? 1 : 0);
+								} else {
+									await window.api.setDesiredState(partner.guiId, prevVal);
+									const pErr =
+										pRes && pRes.error ? pRes.error : "Modbus write failed";
+									window.showStatus(
+										`Redundant twin ${partner.tag} write failed: ${pErr}`,
+										true,
+									);
+								}
 							}
-							// Mark desired state PENDING before Modbus write so polling loop never treats the new value as MISMATCH
-							await window.api.setDesiredState(partner.guiId, val);
-							const pRes = await window.api.directWrite({
-								ip: partnerDev.ip,
-								port: partnerDev.port,
-								fc: "writeCoil",
-								address: partner.address,
-								value: !!val,
-								unitId: partner.devId,
-							});
-							if (pRes && pRes.success) {
-								setSwitchElementValue(partnerEl, val ? 1 : 0);
-							} else {
-								await window.api.setDesiredState(partner.guiId, prevVal);
-								const pErr =
-									pRes && pRes.error ? pRes.error : "Modbus write failed";
-								window.showStatus(
-									`Redundant twin ${partner.tag} write failed: ${pErr}`,
-									true,
-								);
-							}
+						} catch (rdtErr) {
+							console.error("Redundant interlock mirroring error:", rdtErr);
 						}
-					} catch (rdtErr) {
-						console.error("Redundant interlock mirroring error:", rdtErr);
 					}
 				}
+			} finally {
+				syncAllMacroSwitchStates();
 			}
 		});
 	});
@@ -707,7 +905,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 		}
 	};
-	initDesiredStates();
+	initDesiredStates().then(syncAllMacroSwitchStates);
 
 	// --- 1. Manual Dashboard Logic (v1 — hidden) ---
 	const canvasContainer = document.getElementById("canvas-container");
@@ -1153,6 +1351,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 						}
 					}
 				}
+				syncAllMacroSwitchStates();
 				document.querySelectorAll(".v2-ao-slider").forEach((slider) => {
 					slider.dataset.lastVal = 0;
 					if (typeof slider.setValue === "function") slider.setValue(0, false);
@@ -2056,9 +2255,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 				</td>
 			`;
 			tr.addEventListener("click", () => {
-				document
-					.querySelectorAll("#raw-reg-list tr.selected")
-					.forEach((el) => el.classList.remove("selected"));
+				for (const el of document.querySelectorAll(
+					"#raw-reg-list tr.selected",
+				)) {
+					el.classList.remove("selected");
+				}
 				tr.classList.add("selected");
 			});
 			tbody.appendChild(tr);
@@ -2181,9 +2382,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 				</td>
 			`;
 			tr.addEventListener("click", () => {
-				document
-					.querySelectorAll("#device-list tr.selected")
-					.forEach((el) => el.classList.remove("selected"));
+				for (const el of document.querySelectorAll(
+					"#device-list tr.selected",
+				)) {
+					el.classList.remove("selected");
+				}
 				tr.classList.add("selected");
 			});
 			tbody.appendChild(tr);
@@ -2343,9 +2546,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 				</td>
 			`;
 			trMap.addEventListener("click", () => {
-				document
-					.querySelectorAll("#signal-list tr.selected")
-					.forEach((el) => el.classList.remove("selected"));
+				for (const el of document.querySelectorAll(
+					"#signal-list tr.selected",
+				)) {
+					el.classList.remove("selected");
+				}
 				trMap.classList.add("selected");
 			});
 			tbodyMap.appendChild(trMap);
@@ -2361,9 +2566,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 				</td>
 			`;
 			trCal.addEventListener("click", () => {
-				document
-					.querySelectorAll("#cal-target-list tr.selected")
-					.forEach((el) => el.classList.remove("selected"));
+				for (const el of document.querySelectorAll(
+					"#cal-target-list tr.selected",
+				)) {
+					el.classList.remove("selected");
+				}
 				trCal.classList.add("selected");
 			});
 			tbodyCal.appendChild(trCal);
@@ -2730,7 +2937,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 				// Load points
 				ptsContainer.innerHTML = "";
 				if (h.data_points && Array.isArray(h.data_points)) {
-					h.data_points.forEach((pt) => addPointRow(pt.expected, pt.actual));
+					for (const pt of h.data_points) {
+						addPointRow(pt.expected, pt.actual);
+					}
 				}
 			};
 			ul.appendChild(li);

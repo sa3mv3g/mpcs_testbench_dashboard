@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld("api", {
 	getDesiredStates: () => ipcRenderer.invoke("db:getDesiredStates"),
 	setDesiredState: (guiId, value) =>
 		ipcRenderer.invoke("db:setDesiredState", { guiId, value }),
+	setDesiredStatesBatch: (entries) =>
+		ipcRenderer.invoke("db:setDesiredStatesBatch", entries),
 	resetAllDesiredStates: () => ipcRenderer.invoke("db:resetAllDesiredStates"),
 	resetManualDefaults: (hardwareVersion) =>
 		ipcRenderer.invoke("db:resetManualDefaults", hardwareVersion),

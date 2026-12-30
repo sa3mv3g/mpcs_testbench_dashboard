@@ -1314,6 +1314,30 @@ ipcMain.handle("db:setDesiredState", async (event, { guiId, value }) => {
 	return await db.setDesiredState(guiId, value);
 });
 
+ipcMain.handle("db:setDesiredStatesBatch", async (event, entries) => {
+	if (!Array.isArray(entries)) {
+		return { success: false, error: "entries must be an array" };
+	}
+	const validEntries = [];
+	for (const entry of entries) {
+		if (!entry || typeof entry.guiId === "undefined") continue;
+		const value = Number(entry.value);
+		if (!outputStateCache[entry.guiId]) {
+			outputStateCache[entry.guiId] = {};
+		}
+		// If we're in a FAULT state, a new user interaction should re-enable writes.
+		if (outputStateCache[entry.guiId].confirmationState === "FAULT") {
+			outputStateCache[entry.guiId].consecutiveFails = 0;
+		}
+		outputStateCache[entry.guiId].setpoint = value;
+		outputStateCache[entry.guiId].confirmationState = "PENDING";
+		outputStateCache[entry.guiId].pendingUntil =
+			Date.now() + CONFIRMATION_GRACE_MS;
+		validEntries.push({ guiId: entry.guiId, value });
+	}
+	return await db.setDesiredStatesBatch(validEntries);
+});
+
 ipcMain.handle("db:resetAllDesiredStates", async (event) => {
 	const res = await db.resetAllDesiredStates();
 	if (res.success) {

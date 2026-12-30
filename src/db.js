@@ -501,7 +501,9 @@ function getDesiredStates() {
 				resolve({});
 			} else {
 				const states = {};
-				rows.forEach((r) => (states[r.guiId] = r.value));
+				for (const r of rows) {
+					states[r.guiId] = r.value;
+				}
 				resolve(states);
 			}
 		});
@@ -523,6 +525,51 @@ function setDesiredState(guiId, value) {
 				}
 			},
 		);
+	});
+}
+
+function setDesiredStatesBatch(entries) {
+	return new Promise((resolve, reject) => {
+		if (!db)
+			return resolve({ success: false, error: "Database not initialized" });
+		if (!Array.isArray(entries) || entries.length === 0) {
+			return resolve({ success: true });
+		}
+		db.serialize(() => {
+			db.run("BEGIN TRANSACTION");
+			const stmt = db.prepare(
+				`INSERT INTO manual_desired_state (guiId, value) VALUES (?, ?)
+                 ON CONFLICT(guiId) DO UPDATE SET value=excluded.value`,
+			);
+			for (const entry of entries) {
+				if (!entry || typeof entry.guiId === "undefined") continue;
+				stmt.run(entry.guiId, Number(entry.value));
+			}
+			stmt.finalize((err) => {
+				if (err) {
+					db.run("ROLLBACK");
+					log.error(
+						"Failed to finalize setDesiredStatesBatch transaction",
+						err,
+					);
+					return resolve({ success: false, error: err.message });
+				}
+				db.run("COMMIT", (commitErr) => {
+					if (commitErr) {
+						log.error(
+							"Failed to commit setDesiredStatesBatch transaction",
+							commitErr,
+						);
+						resolve({ success: false, error: commitErr.message });
+					} else {
+						log.info(
+							`setDesiredStatesBatch successfully upserted ${entries.length} entries.`,
+						);
+						resolve({ success: true });
+					}
+				});
+			});
+		});
 	});
 }
 
@@ -889,6 +936,7 @@ module.exports = {
 	deleteDeviceRegister,
 	getDesiredStates,
 	setDesiredState,
+	setDesiredStatesBatch,
 	resetAllDesiredStates,
 	ALL_OUTPUT_GUI_IDS,
 	getTestMetadata,
