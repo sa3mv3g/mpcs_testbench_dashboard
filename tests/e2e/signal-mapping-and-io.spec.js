@@ -23,6 +23,7 @@ test.describe("Signal Mapping and I/O Test", () => {
 		electronApp = await electron.launch({
 			executablePath: electronPath,
 			args: [path.join(__dirname, "..", "..", "src", "main.js")],
+			env: { ...process.env, MPCS_TEST_AUTO_SESSION: "1" },
 		});
 		window = await electronApp.firstWindow();
 		calPage = new CalibrationPage(window);

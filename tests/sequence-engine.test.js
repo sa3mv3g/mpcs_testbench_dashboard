@@ -1277,7 +1277,6 @@ describe("Action Sequence Engine Test Suite", () => {
 		});
 
 		test("Executes all 11 sequences (TS-00 and TC-01..TC-10) to PASS against reactive MPCS state machine", async () => {
-			jest.setTimeout(60000);
 			const { ModbusSimulatorCluster } = require("./mpcs-8board-simulator");
 			const registry = new SequenceRegistry(
 				path.join(__dirname, "..", "src", "sequences"),
@@ -1354,6 +1353,15 @@ describe("Action Sequence Engine Test Suite", () => {
 					"TC-10",
 					"TS-00",
 				];
+				// Sequences with operator inspection pauses (e.g. TC-03 step 5) must be
+				// auto-resumed here, since no operator is present in the unit run.
+				const origEmitAll = runner.emitToRenderer;
+				runner.emitToRenderer = (channel, payload) => {
+					origEmitAll(channel, payload);
+					if (channel === "sequence:paused") {
+						setImmediate(() => runner.resume());
+					}
+				};
 				for (const id of allIds) {
 					const seq = registry.get(id);
 					const res = await runner.start(seq, { hardwareVersion: "v2" });
@@ -1364,7 +1372,7 @@ describe("Action Sequence Engine Test Suite", () => {
 				fastSpy.mockRestore();
 				cluster._clearMpcsTimers();
 			}
-		}, 30000);
+		}, 90000);
 	});
 
 	describe("5. Excel Test Certificate Exporter", () => {
@@ -1440,8 +1448,12 @@ describe("Action Sequence Engine Test Suite", () => {
 				"AUTOMATED TEST CERTIFICATE",
 			);
 			expect(certSheet.getCell("B2").value).toContain("Electric Locomotive");
-			expect(certSheet.getCell("B3").value).toBe("MPCS-8891-MEDHA");
-			expect(certSheet.getCell("B12").value).toBe("PASS");
+			// Row 3 is the new "MPCS Spec" row (N/A for legacy metadata without hardware_version),
+			// which shifts serial to row 4 and verdict to row 13.
+			expect(certSheet.getCell("A3").value).toBe("MPCS Spec");
+			expect(certSheet.getCell("B3").value).toBe("N/A");
+			expect(certSheet.getCell("B4").value).toBe("MPCS-8891-MEDHA");
+			expect(certSheet.getCell("B13").value).toBe("PASS");
 
 			const auditSheet = workbook.getWorksheet("Step Details");
 			expect(auditSheet).toBeDefined();
@@ -1746,7 +1758,7 @@ describe("Action Sequence Engine Test Suite", () => {
 			);
 			registry.loadAll();
 
-			const sampleFile = path.join(__dirname, "..", "dj-close.js");
+			const sampleFile = path.join(__dirname, "fixtures", "dj-close.js");
 			const summary = registry.loadCustomFile(sampleFile);
 			expect(summary).toMatchObject({
 				id: "CUSTOM-DJ-CLOSE",

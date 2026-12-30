@@ -38,7 +38,7 @@
       justify-content: space-between;
       align-items: center;
       border-top: 1px solid #3a424a;
-      z-index: 2147483646;
+      z-index: 2000;
     }
 
     .company-logo-header {
@@ -91,7 +91,7 @@
       color: #fff;
       padding: 8px 15px;
       font-size: 14px;
-      z-index: 2147483647; height: 35px; line-height: 19px; display: block;
+      z-index: 2001; height: 35px; line-height: 19px; display: block;
       box-sizing: border-box;
       box-shadow: 0 -2px 5px rgba(0,0,0,0.2);
       transition: background-color 0.3s;
@@ -321,9 +321,12 @@
       width: 100%;
       height: 100%;
       background: rgba(0, 0, 0, 0.6);
-      z-index: 99999;
+      z-index: 10000;
       justify-content: center;
       align-items: center;
+      padding: 16px;
+      box-sizing: border-box;
+      overflow-y: auto;
     }
     .modal-content {
       background: #fff;
@@ -331,8 +334,342 @@
       border-radius: 8px;
       width: 480px;
       max-width: 90%;
+      max-height: calc(100vh - 48px);
+      overflow-y: auto;
+      box-sizing: border-box;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
     }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* ── Startup Session Setup Modal (plans/startup-session-setup-ux.md §7) ── */
+    .modal-content--session {
+      width: 760px;
+      max-width: calc(100vw - 32px);
+      max-height: calc(100vh - 32px);
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    /* <form> wraps header + body + footer; it must participate in the flex column
+       so the body (not the footer) is the element that scrolls. */
+    #form-session-setup {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .session-modal-header {
+      flex-shrink: 0;
+      padding: 14px 22px 12px;
+      background: #003366;
+      color: #fff;
+      border-radius: 8px 8px 0 0;
+    }
+    .session-modal-title {
+      margin: 0 0 2px 0;
+      font-size: 17px;
+      font-weight: bold;
+    }
+    .session-modal-subtitle {
+      font-size: 12px;
+      opacity: 0.85;
+    }
+    .session-banner {
+      margin-top: 10px;
+      padding: 7px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      background: #fef3c7;
+      border: 1px solid #f59e0b;
+      color: #78350f;
+    }
+    .session-banner[hidden] { display: none; }
+    .session-modal-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 22px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin: 0;
+    }
+    .session-modal-footer {
+      flex-shrink: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 12px 22px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      border-radius: 0 0 8px 8px;
+    }
+    .session-footer-hint {
+      font-size: 12px;
+      color: #b91c1c;
+      flex: 1 1 200px;
+    }
+    .session-footer-hint:empty { display: none; }
+    .session-footer-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-left: auto;
+    }
+    .session-section-title {
+      margin: 0 0 10px 0;
+      font-size: 12px;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #003366;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 6px;
+    }
+    .session-col { min-width: 0; }
+    .session-field { margin-bottom: 14px; }
+    .session-label {
+      display: block;
+      font-size: 12px;
+      font-weight: bold;
+      color: #333;
+      margin-bottom: 5px;
+    }
+    .session-seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      border-radius: 6px;
+    }
+    .session-seg-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      min-height: 40px;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #fff;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s, background-color 0.15s;
+    }
+    .session-seg-card:hover { border-color: #94a3b8; background: #f8fafc; }
+    .session-seg-card.is-selected {
+      border-color: #003366;
+      background: #e8eef6;
+      box-shadow: inset 0 0 0 1px #003366;
+    }
+    .session-seg-card:focus-within { outline: 2px solid #3b82f6; outline-offset: 1px; }
+    .session-seg-title { font-size: 13px; font-weight: bold; color: #1e293b; }
+    .session-seg-group.is-invalid { outline: 2px solid #dc2626; outline-offset: 3px; border-radius: 6px; }
+    .session-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      font-size: 13px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      background: #f8fafc;
+    }
+    .session-input:hover { border-color: #94a3b8; }
+    .session-input:focus { outline: none; border-color: #003366; background: #fff; }
+    .session-input.input-invalid { border-color: #dc2626; background: #fef2f2; }
+    .field-error {
+      color: #dc2626;
+      font-size: 11px;
+      margin-top: 4px;
+    }
+    .field-error[hidden] { display: none; }
+    .session-prefill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px 8px;
+      margin-bottom: 12px;
+      border-radius: 4px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      font-size: 11px;
+      color: #1e40af;
+    }
+    .session-prefill[hidden] { display: none; }
+    .session-dip-preview {
+      margin-top: 6px;
+      padding: 10px;
+      border-radius: 6px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+    .session-dip-title {
+      font-size: 11px;
+      font-weight: bold;
+      color: #475569;
+      margin-bottom: 6px;
+    }
+    .session-dip-bits { display: flex; gap: 6px; flex-wrap: wrap; }
+    .dip-bit {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: #e2e8f0;
+      color: #475569;
+    }
+    .dip-bit.is-on { background: #d1fae5; color: #065f46; }
+    .btn-session-primary {
+      background: #16a34a;
+      color: #fff;
+      font-weight: bold;
+      border: none;
+      border-radius: 4px;
+      padding: 8px 16px;
+      cursor: pointer;
+    }
+    .btn-session-primary:hover { background: #15803d; }
+    .btn-session-secondary {
+      background: #e2e8f0;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    .btn-session-secondary:hover { background: #cbd5e1; }
+    .btn-session-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+    @media (max-width: 760px) {
+      .session-modal-body {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+    }
+
+    /* ── Active Session Bar (plans/startup-session-setup-ux.md §4) ── */
+    #active-session-bar {
+      display: none;
+      align-items: center;
+      gap: 6px 10px;
+      flex-wrap: wrap;
+      box-sizing: border-box;
+      max-width: 100%;
+      margin-bottom: 12px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      font-size: 12px;
+      color: #1e293b;
+    }
+    #active-session-bar.is-visible { display: flex; }
+    #active-session-bar.is-bench {
+      background: #fef3c7;
+      border-color: #f59e0b;
+      color: #78350f;
+      font-weight: 600;
+    }
+    .session-chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    /* Author display rules above override the UA [hidden] rule; re-assert it for every
+       session-bar element that renderSessionBar()/session flows toggle via the hidden attr. */
+    #active-session-bar [hidden],
+    #session-bar-chips[hidden],
+    #session-bar-bench[hidden],
+    #session-lock-note[hidden],
+    #session-hw-notice[hidden],
+    #session-prefill-banner[hidden],
+    #session-intercept-banner[hidden],
+    #btn-session-bench[hidden],
+    #btn-session-cancel[hidden] { display: none !important; }
+    .session-chip {
+      display: inline-flex;
+      align-items: center;
+      max-width: 100%;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .session-chip--spec-v2 { background: #dbeafe; color: #1e40af; border-color: #93c5fd; font-weight: bold; }
+    .session-chip--spec-v3 { background: #d1fae5; color: #065f46; border-color: #6ee7b7; font-weight: bold; }
+    .session-chip--muted { color: #475569; }
+    .session-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+    .session-lock-note {
+      font-size: 11px;
+      color: #92400e;
+      font-weight: bold;
+      white-space: nowrap;
+    }
+    #btn-edit-session {
+      background: #003366;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    #btn-edit-session:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+    #btn-edit-session.is-bench-cta { background: #b45309; }
+    @media (max-width: 800px) {
+      #active-session-bar { padding: 6px 8px; }
+      .session-bar-actions { margin-left: 0; width: 100%; justify-content: flex-end; }
+    }
+    @media (max-width: 640px) {
+      .session-chip { font-size: 10px; }
+    }
+
+    .session-hw-notice {
+      position: fixed;
+      right: 16px;
+      bottom: 80px;
+      max-width: 420px;
+      z-index: 2002;
+      background: #fef3c7;
+      border: 1px solid #f59e0b;
+      color: #78350f;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .session-hw-notice[hidden] { display: none; }
     .modal-title {
       font-size: 18px;
       font-weight: bold;
@@ -657,23 +994,6 @@
       text-overflow: ellipsis;
     }
 
-    #seq-hw-version,
-    #seq-loco-type,
-    #seq-loco-sel3,
-    #seq-loco-sel4 {
-      flex: 0 1 auto;
-      min-width: 136px;
-      max-width: 100%;
-      box-sizing: border-box;
-      padding: 8px 10px;
-      font-size: 13px;
-      border: 1px solid #94a3b8;
-      border-radius: 6px;
-      background-color: #f8fafc;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
     .seq-toolbar-actions {
       display: flex;
       align-items: center;
@@ -926,6 +1246,18 @@
     </div>
   </div>
   
+  <!-- Active Session Bar (plans/startup-session-setup-ux.md §4) -->
+  <div id="active-session-bar" role="status" aria-live="polite">
+    <div class="session-chips" id="session-bar-chips"></div>
+    <div class="session-chips" id="session-bar-bench" hidden>
+      <span>⚠ Bench / Calibration Mode — Session not configured (Reports &amp; Sequences locked)</span>
+    </div>
+    <div class="session-bar-actions">
+      <span id="session-lock-note" class="session-lock-note" hidden>🔒 Locked (Test Active)</span>
+      <button type="button" id="btn-edit-session" title="Edit the active test session">✏️ Edit Session</button>
+    </div>
+  </div>
+
   <div style="margin-bottom: 20px; padding: 10px; background-color: #e2e8f0; border-radius: 5px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
     <select id="network-interface-select" style="padding: 5px; border-radius: 4px; border: 1px solid #ccc;">
       <option value="">Select Network Interface...</option>
@@ -939,7 +1271,7 @@
       Network Status: <span id="network-status-text" style="color: #dc3545;">Disconnected</span>
     </div>
     
-    <div style="border-left: 1px solid #ccc; padding-left: 15px; display: flex; gap: 10px;" id="live-device-status">
+    <div style="border-left: 1px solid #ccc; padding-left: 15px; display: flex; gap: 10px; flex-wrap: wrap;" id="live-device-status">
       <!-- Injected device statuses -->
     </div>
   </div>
@@ -974,13 +1306,6 @@
       
       <button class="action-btn" id="btn-save-excel" style="background-color: #107c41; color: #fff; font-weight: bold; border: 1px solid #0d5f32; border-radius: 4px;" title="Save current snapshot as Excel (.xlsx) workbook">📊 Save Snapshot as Excel</button>
       <button class="action-btn" id="btn-reset-desired" style="background-color: #ffc107; color: #333; font-weight: bold; border: 1px solid #ccc; border-radius: 4px;" title="Reset manual outputs to the active V2/V3 default state (I-19, I-28, I-31, I-48, I-57, I-63, I-80, I-107, I-108 HIGH; all others 0)">Reset to Default</button>
-      <div style="height: 24px; width: 1px; background-color: #ccc; margin: 0 4px;"></div>
-
-      <div class="v2-label-toggle-group btn-group" role="group">
-        <span style="font-size: 12px; font-weight: bold; color: #4a5568; margin: 0 6px;">Labels:</span>
-        <button type="button" class="btn-label-toggle" id="btn-label-v2" title="Switch to MPCS V2 Signal Labels">V2</button>
-        <button type="button" class="btn-label-toggle active" id="btn-label-v3" title="Switch to MPCS V3 Signal Labels">V3</button>
-      </div>
 
       <div style="height: 24px; width: 1px; background-color: #ccc; margin: 0 4px;"></div>
 
@@ -1952,37 +2277,6 @@
             <option value="">Loading test sequences...</option>
           </select>
         </div>
-        <div class="seq-field-spec">
-          <label for="seq-hw-version" class="seq-toolbar-label">MPCS Spec:</label>
-          <select id="seq-hw-version" title="Select target MPCS hardware specification (synced with Dashboard V2/V3 toggle)">
-            <option value="">-- Select V2 / V3 --</option>
-            <option value="v2">MPCS V2 </option>
-            <option value="v3">MPCS V3</option>
-          </select>
-        </div>
-        <div class="seq-field-loco">
-          <label for="seq-loco-type" class="seq-toolbar-label">Loco Type:</label>
-          <select id="seq-loco-type" title="Select target locomotive class (drives I-80 LOCO SEL 1 &amp; I-81 LOCO SEL 2 per TC 119 Part III §2.0)">
-            <option value="WAG-5" selected>WAG-5 (I-80=1, I-81=0)</option>
-            <option value="WAG-7">WAG-7 (I-80=0, I-81=0)</option>
-            <option value="WAP-4">WAP-4 (I-80=0, I-81=1)</option>
-            <option value="WAM-4">WAM-4 (I-80=1, I-81=1)</option>
-          </select>
-        </div>
-        <div class="seq-field-loco">
-          <label for="seq-loco-sel3" class="seq-toolbar-label">Aux Converter:</label>
-          <select id="seq-loco-sel3" title="Select auxiliary converter type (drives I-82 LOCO SEL 3: 0=ARNO, 1=SIV per TC 119 Part III §2.0)">
-            <option value="ARNO" selected>ARNO (I-82=0)</option>
-            <option value="SIV">SIV (I-82=1)</option>
-          </select>
-        </div>
-        <div class="seq-field-loco">
-          <label for="seq-loco-sel4" class="seq-toolbar-label">DBR Type:</label>
-          <select id="seq-loco-sel4" title="Select Dynamic Braking Resistor type (drives I-83 LOCO SEL 4: 0=Roof-Mounted, 1=Vertical per TC 119 Part III §2.0)">
-            <option value="Roof-Mounted" selected>Roof-Mounted (I-83=0)</option>
-            <option value="Vertical">Vertical (I-83=1)</option>
-          </select>
-        </div>
       </div>
 
       <div class="seq-toolbar-actions">
@@ -2359,36 +2653,6 @@
     </div>
   </div>
 
-  <!-- Test Metadata Input Modal -->
-  <div id="modal-test-metadata" class="modal-overlay">
-    <div class="modal-content">
-      <h3 class="modal-title">MPCS Test Provenance &amp; Metadata</h3>
-      <div class="modal-subtitle">Enter the MPCS testbench details for this session / report</div>
-      <form id="form-test-metadata" onsubmit="return false;">
-        <div class="modal-form-group">
-          <label for="input-mpcs-serial">MPCS Serial Number *</label>
-          <input type="text" id="input-mpcs-serial" placeholder="e.g. MPCS-2026-0042" required />
-        </div>
-        <div class="modal-form-group">
-          <label for="input-loco-number">LOCO Number *</label>
-          <input type="text" id="input-loco-number" placeholder="e.g. WAP7-30201" required />
-        </div>
-        <div class="modal-form-group">
-          <label for="input-tested-by">Tested By (Technician Name) *</label>
-          <input type="text" id="input-tested-by" placeholder="e.g. John Doe" required />
-        </div>
-        <div class="modal-form-group">
-          <label for="input-tester-id">Tester ID *</label>
-          <input type="text" id="input-tester-id" placeholder="e.g. TECH-884" required />
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="action-btn" id="btn-modal-cancel" style="background: #e0e0e0; color: #333;">Cancel</button>
-          <button type="button" class="action-btn" id="btn-modal-proceed" style="background: #007bff; color: #fff; font-weight: bold;">Proceed</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
   <!-- Post-Recording Export Modal -->
   <div id="modal-post-recording" class="modal-overlay">
     <div class="modal-content">
@@ -2397,11 +2661,16 @@
       
       <div style="background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 12px; margin-bottom: 18px; font-size: 12px;">
         <div style="margin-bottom: 4px;"><strong>MPCS Serial:</strong> <span id="post-rec-mpcs">-</span></div>
+        <div style="margin-bottom: 4px;"><strong>MPCS Spec:</strong> <span id="post-rec-spec">-</span></div>
+        <div style="margin-bottom: 4px;"><strong>Loco Profile:</strong> <span id="post-rec-profile">-</span></div>
         <div style="margin-bottom: 4px;"><strong>LOCO Number:</strong> <span id="post-rec-loco">-</span></div>
         <div style="margin-bottom: 4px;"><strong>Tested By:</strong> <span id="post-rec-tester">-</span></div>
         <div><strong>Total Samples:</strong> <span id="post-rec-samples">-</span></div>
       </div>
 
+      <div style="margin-bottom: 14px; font-size: 12px;">
+        <button type="button" id="btn-post-rec-edit-session" style="background: none; border: none; padding: 0; color: #0066cc; text-decoration: underline; cursor: pointer; font-size: 12px;" title="Correct unit or operator provenance before exporting">Wrong unit or tester? Edit Session</button>
+      </div>
       <div style="font-weight: bold; font-size: 13px; margin-bottom: 10px; color: #333;">Export Session Report:</div>
       <div style="display: flex; gap: 10px; flex-wrap: wrap;">
         <button class="action-btn" id="btn-export-session-excel" style="flex: 1; background: #107c41; color: #fff; font-weight: bold; border: 1px solid #0d5f32;">📊 Export as Excel (.xlsx)</button>
@@ -2411,6 +2680,153 @@
       </div>
     </div>
   </div>
+
+  <!-- Startup Test Session Setup Modal (plans/startup-session-setup-ux.md §3) -->
+  <div id="modal-session-setup" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="session-modal-title">
+    <div class="modal-content modal-content--session">
+      <form id="form-session-setup" novalidate>
+        <header class="session-modal-header">
+          <h3 id="session-modal-title" class="session-modal-title">MPCS Test Session Setup</h3>
+          <div class="session-modal-subtitle">Configure hardware profile &amp; unit provenance before starting tests</div>
+          <div id="session-pending-banner" class="session-banner" role="note" hidden></div>
+        </header>
+
+        <div class="session-modal-body">
+          <section class="session-col" aria-labelledby="session-hw-heading">
+            <h4 id="session-hw-heading" class="session-section-title">1. Hardware &amp; Locomotive Profile</h4>
+
+            <div class="session-field">
+              <span class="session-label" id="lbl-session-spec">MPCS Spec *</span>
+              <div class="session-seg session-seg-group" id="session-spec-group" role="radiogroup" aria-labelledby="lbl-session-spec">
+                <label class="session-seg-card" id="card-spec-v2">
+                  <input type="radio" class="sr-only" name="session-spec" value="v2" />
+                  <span class="session-seg-title">MPCS V2</span>
+                </label>
+                <label class="session-seg-card" id="card-spec-v3">
+                  <input type="radio" class="sr-only" name="session-spec" value="v3" />
+                  <span class="session-seg-title">MPCS V3</span>
+                </label>
+              </div>
+              <div class="field-error" id="err-session-spec" role="alert" hidden>Select MPCS V2 or V3 hardware specification.</div>
+            </div>
+
+            <div class="session-field">
+              <span class="session-label" id="lbl-session-loco">Loco Type (I-80 / I-81)</span>
+              <div class="session-seg session-seg-group" id="session-loco-group" role="radiogroup" aria-labelledby="lbl-session-loco">
+                <label class="session-seg-card" id="card-loco-wag-5">
+                  <input type="radio" class="sr-only" name="session-loco" value="WAG-5" />
+                  <span class="session-seg-title">WAG-5</span>
+                  <span class="session-seg-sub">I-80=1 · I-81=0</span>
+                </label>
+                <label class="session-seg-card" id="card-loco-wag-7">
+                  <input type="radio" class="sr-only" name="session-loco" value="WAG-7" />
+                  <span class="session-seg-title">WAG-7</span>
+                  <span class="session-seg-sub">I-80=0 · I-81=0</span>
+                </label>
+                <label class="session-seg-card" id="card-loco-wap-4">
+                  <input type="radio" class="sr-only" name="session-loco" value="WAP-4" />
+                  <span class="session-seg-title">WAP-4</span>
+                  <span class="session-seg-sub">I-80=0 · I-81=1</span>
+                </label>
+                <label class="session-seg-card" id="card-loco-wam-4">
+                  <input type="radio" class="sr-only" name="session-loco" value="WAM-4" />
+                  <span class="session-seg-title">WAM-4</span>
+                  <span class="session-seg-sub">I-80=1 · I-81=1</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="session-field">
+              <span class="session-label" id="lbl-session-aux">Aux Converter (I-82)</span>
+              <div class="session-seg session-seg-group" id="session-aux-group" role="radiogroup" aria-labelledby="lbl-session-aux">
+                <label class="session-seg-card" id="card-aux-arno">
+                  <input type="radio" class="sr-only" name="session-aux" value="ARNO" />
+                  <span class="session-seg-title">ARNO</span>
+                  <span class="session-seg-sub">I-82=0</span>
+                </label>
+                <label class="session-seg-card" id="card-aux-siv">
+                  <input type="radio" class="sr-only" name="session-aux" value="SIV" />
+                  <span class="session-seg-title">SIV</span>
+                  <span class="session-seg-sub">I-82=1</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="session-field">
+              <span class="session-label" id="lbl-session-dbr">DBR Type (I-83)</span>
+              <div class="session-seg session-seg-group" id="session-dbr-group" role="radiogroup" aria-labelledby="lbl-session-dbr">
+                <label class="session-seg-card" id="card-dbr-roof">
+                  <input type="radio" class="sr-only" name="session-dbr" value="Roof-Mounted" />
+                  <span class="session-seg-title">Roof-Mounted</span>
+                  <span class="session-seg-sub">I-83=0</span>
+                </label>
+                <label class="session-seg-card" id="card-dbr-vertical">
+                  <input type="radio" class="sr-only" name="session-dbr" value="Vertical" />
+                  <span class="session-seg-title">Vertical</span>
+                  <span class="session-seg-sub">I-83=1</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="session-dip-preview" aria-live="polite">
+              <div class="session-dip-title">DIP / Pin Preview (LOCO SEL 1–4)</div>
+              <div class="session-dip-bits" id="session-dip-bits">
+                <span class="dip-bit" id="dip-i80">I-80: –</span>
+                <span class="dip-bit" id="dip-i81">I-81: –</span>
+                <span class="dip-bit" id="dip-i82">I-82: –</span>
+                <span class="dip-bit" id="dip-i83">I-83: –</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="session-col" aria-labelledby="session-unit-heading">
+            <h4 id="session-unit-heading" class="session-section-title">2. Unit &amp; Operator Provenance</h4>
+
+            <div class="session-prefill" id="session-prefill-banner" hidden>
+              <span id="session-prefill-text">Prefilled from last session</span>
+              <button type="button" class="btn-session-secondary" id="btn-session-new-unit" title="Clear MPCS Serial Number and LOCO Number only">🔄 New Unit (Clear Serials)</button>
+            </div>
+
+            <div class="session-field">
+              <label class="session-label" for="session-mpcs-serial">MPCS Serial Number *</label>
+              <input type="text" class="session-input" id="session-mpcs-serial" name="mpcs_serial_number" maxlength="80" placeholder="e.g. MPCS-2026-0042" autocomplete="off" aria-describedby="err-session-mpcs-serial" />
+              <div class="field-error" id="err-session-mpcs-serial" hidden></div>
+            </div>
+
+            <div class="session-field">
+              <label class="session-label" for="session-loco-number">LOCO Number *</label>
+              <input type="text" class="session-input" id="session-loco-number" name="loco_number" maxlength="80" placeholder="e.g. 23145 / WAG5-23145" autocomplete="off" aria-describedby="err-session-loco-number" />
+              <div class="field-error" id="err-session-loco-number" hidden></div>
+            </div>
+
+            <div class="session-field">
+              <label class="session-label" for="session-tested-by">Tested By (Technician Name) *</label>
+              <input type="text" class="session-input" id="session-tested-by" name="tested_by" maxlength="80" placeholder="e.g. John Doe" autocomplete="off" aria-describedby="err-session-tested-by" />
+              <div class="field-error" id="err-session-tested-by" hidden></div>
+            </div>
+
+            <div class="session-field">
+              <label class="session-label" for="session-tester-id">Tester ID *</label>
+              <input type="text" class="session-input" id="session-tester-id" name="tester_id" maxlength="40" placeholder="e.g. TECH-884" autocomplete="off" aria-describedby="err-session-tester-id" />
+              <div class="field-error" id="err-session-tester-id" hidden></div>
+            </div>
+          </section>
+        </div>
+
+        <footer class="session-modal-footer">
+          <div id="session-footer-hint" class="session-footer-hint" role="status"></div>
+          <div class="session-footer-actions">
+            <button type="button" class="btn-session-secondary" id="btn-session-bench">Skip for Calibration / Bench Check</button>
+            <button type="button" class="btn-session-secondary" id="btn-session-cancel" hidden>Cancel</button>
+            <button type="submit" class="btn-session-primary" id="btn-session-submit">▶ Start Testing Session</button>
+          </div>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- Session change notice (non-blocking; plans/startup-session-setup-ux.md §4.4) -->
+  <div id="session-hw-notice" class="session-hw-notice" role="status" hidden></div>
 
   <!-- About Modal Dialog -->
   <div id="modal-about" class="modal-overlay">

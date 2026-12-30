@@ -64,6 +64,7 @@ test.describe("Correctness — single simulator", () => {
 		electronApp = await electron.launch({
 			executablePath: electronPath,
 			args: [path.join(__dirname, "..", "..", "src", "main.js")],
+			env: { ...process.env, MPCS_TEST_AUTO_SESSION: "1" },
 		});
 		window = await electronApp.firstWindow();
 		window.on("dialog", (d) => d.accept());
@@ -318,6 +319,7 @@ test.describe("Scale & Load", () => {
 		electronApp = await electron.launch({
 			executablePath: electronPath,
 			args: [path.join(__dirname, "..", "..", "src", "main.js")],
+			env: { ...process.env, MPCS_TEST_AUTO_SESSION: "1" },
 		});
 		window = await electronApp.firstWindow();
 		window.on("dialog", (d) => d.accept());

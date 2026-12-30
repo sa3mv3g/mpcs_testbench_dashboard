@@ -66,7 +66,7 @@ test.describe("WAG-5 Latched Macro Switches E2E", () => {
 		await simulatorCluster.startAll();
 		await new Promise((r) => setTimeout(r, 1500));
 
-		const env = { ...process.env };
+		const env = { ...process.env, MPCS_TEST_AUTO_SESSION: "1" };
 		delete env.ELECTRON_RUN_AS_NODE;
 		electronApp = await electron.launch({
 			executablePath: electronPath,
@@ -163,8 +163,9 @@ test.describe("WAG-5 Latched Macro Switches E2E", () => {
 		}));
 		console.log(`[MACRO PROBE] ${JSON.stringify(probe)}`);
 
-		// Labels to V3 and interlock ON for the commissioning scenarios
-		await window.locator("#btn-label-v3").click();
+		// MPCS_TEST_AUTO_SESSION seeds hardware_version=v3, so V3 labels are already active
+		// (the retired #btn-label-v3 toggle no longer exists). Interlock ON for commissioning.
+		await expect(window.locator("#active-session-bar")).toContainText("MPCS V3");
 		const interlock = window.locator("#btn-manual-interlock");
 		if ((await interlock.textContent()).includes("OFF")) {
 			await interlock.click();

@@ -530,14 +530,68 @@ function getRedundantPartners(signalOrGuiId, hardwareVersion) {
 	return Array.from(partnerTags).map((pTag) => resolveSignal(pTag, version));
 }
 
-function getManualDefaultHighSignals(hardwareVersion) {
-	const version = assertHardwareVersion(hardwareVersion);
-	return [...MANUAL_DEFAULT_HIGH_SIGNALS[version]];
+/** Loco-selection (LOCO SEL 1-4) digital inputs that are session-dependent. */
+const LOCO_SEL_TAGS = ["I-80", "I-81", "I-82", "I-83"];
+
+/**
+ * Coerce a session-style object (snake_case `loco_type` / `aux_converter` /
+ * `dbr_type`) into the camelCase shape accepted by resolveLocoSelection.
+ * Other inputs (string IDs, camelCase objects, nested locoSelection) pass through.
+ */
+function coerceLocoOption(locoOption) {
+	if (
+		locoOption &&
+		typeof locoOption === "object" &&
+		("loco_type" in locoOption ||
+			"aux_converter" in locoOption ||
+			"dbr_type" in locoOption)
+	) {
+		return {
+			locoType: locoOption.loco_type,
+			auxConverter: locoOption.aux_converter,
+			dbrType: locoOption.dbr_type,
+		};
+	}
+	return locoOption;
 }
 
-function getManualDefaultHighGuiIds(hardwareVersion) {
+/**
+ * Dynamic Manual Dashboard "Reset to Default" HIGH signal list.
+ *
+ * Non-loco healthy defaults come from MANUAL_DEFAULT_HIGH_SIGNALS[version]; the
+ * I-80..I-83 LOCO SEL bits are computed from the active loco selection instead of
+ * hardcoding WAG-5. When `locoOption` is omitted, falls back to WAG-5 / ARNO /
+ * Roof-Mounted (identical to the legacy default).
+ *
+ * @param {string} hardwareVersion - 'v2' | 'v3'
+ * @param {string|Object} [locoOption] - loco id ("WAP-4"), camelCase object,
+ *   or session object ({ loco_type, aux_converter, dbr_type })
+ * @returns {string[]} Signal tags (e.g. "I-19", "I-80") set to HIGH
+ */
+function getManualDefaultHighSignals(hardwareVersion, locoOption) {
 	const version = assertHardwareVersion(hardwareVersion);
-	return MANUAL_DEFAULT_HIGH_SIGNALS[version].map(
+	const selection = resolveLocoSelection(coerceLocoOption(locoOption));
+	const locoBits = LOCO_SEL_TAGS.filter((tag) => selection.signals[tag] === 1);
+	// Keep original ordering: loco bits take the place of the legacy I-80 slot.
+	const result = [];
+	let locoInserted = false;
+	for (const tag of MANUAL_DEFAULT_HIGH_SIGNALS[version]) {
+		if (LOCO_SEL_TAGS.includes(tag)) {
+			if (!locoInserted) {
+				result.push(...locoBits);
+				locoInserted = true;
+			}
+		} else {
+			result.push(tag);
+		}
+	}
+	if (!locoInserted) result.push(...locoBits);
+	return result;
+}
+
+function getManualDefaultHighGuiIds(hardwareVersion, locoOption) {
+	const version = assertHardwareVersion(hardwareVersion);
+	return getManualDefaultHighSignals(version, locoOption).map(
 		(tag) => resolveSignal(tag, version).guiId,
 	);
 }
@@ -721,6 +775,7 @@ module.exports = {
 	LOCO_SEL4_OPTIONS,
 	LOCO_SELECTION_PROFILES,
 	MANUAL_DEFAULT_HIGH_SIGNALS,
+	LOCO_SEL_TAGS,
 	normalizeHardwareVersion,
 	assertHardwareVersion,
 	normalizeLocoType,

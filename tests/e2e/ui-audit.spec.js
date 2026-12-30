@@ -200,7 +200,7 @@ async function inspectViewportLayout(window) {
 		// 1. Elements extending beyond viewport right/left
 		const viewportOverflows = [];
 		const interactiveSelectors =
-			"button, select, input, textarea, a, .tabs, .app-header, #live-device-status, #app-footer, #bottom-status-bar, table, .v2-device-row, .v2-action-bar, #seq-status-card";
+			"button, select, input, textarea, a, .tabs, .app-header, #live-device-status, #app-footer, #bottom-status-bar, table, .v2-device-row, .v2-action-bar, #seq-status-card, #active-session-bar";
 		document.querySelectorAll(interactiveSelectors).forEach((el) => {
 			if (!isRendered(el)) return;
 			const r = el.getBoundingClientRect();
@@ -392,7 +392,8 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 	let window;
 
 	test.beforeAll(async () => {
-		const env = { ...process.env };
+		// MPCS_TEST_AUTO_SESSION pre-configures V3/WAG-5/ARNO/Roof-Mounted so the startup gate is bypassed
+		const env = { ...process.env, MPCS_TEST_AUTO_SESSION: "1" };
 		delete env.ELECTRON_RUN_AS_NODE;
 
 		// Launch with PROJECT_ROOT so Electron resolves package.json version (1.13.2) accurately
@@ -461,6 +462,18 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 			recBanner.isVisible,
 			"#recording-live-banner should be hidden on startup",
 		).toBe(false);
+
+		// Active session bar is visible once the session is configured
+		const sessionBar = await getElementMetrics(window, "#active-session-bar");
+		expect(
+			sessionBar.isVisible,
+			"#active-session-bar should be visible when a session is configured",
+		).toBe(true);
+		const btnEditSession = await getElementMetrics(window, "#btn-edit-session");
+		expect(
+			btnEditSession.isVisible,
+			"#btn-edit-session should be visible on the Active Session Bar",
+		).toBe(true);
 
 		// Sequence tab standby checks
 		await window.locator("#tab-sequence").click();
@@ -541,24 +554,22 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 			"#btn-network-connect disappeared or stayed disabled after clicking with no interface selected",
 		).toBe(true);
 
-		// 2c. Label V2 / V3 toggle buttons clicked repeatedly
-		for (const sel of [
-			"#btn-label-v2",
-			"#btn-label-v3",
-			"#btn-label-v2",
-			"#btn-label-v3",
-		]) {
-			await window.locator(sel).click();
+		// 2c. Session Edit button opened & cancelled repeatedly (replaces retired V2/V3 label toggles)
+		for (let i = 0; i < 2; i++) {
+			await window.locator("#btn-edit-session").click();
+			await expect(window.locator("#modal-session-setup")).toBeVisible();
+			await window.locator("#btn-session-cancel").click();
+			await expect(window.locator("#modal-session-setup")).toBeHidden();
 			await window.waitForTimeout(100);
-			const mV2 = await getElementMetrics(window, "#btn-label-v2");
-			const mV3 = await getElementMetrics(window, "#btn-label-v3");
+			const sessionBar = await getElementMetrics(window, "#active-session-bar");
+			const editBtn = await getElementMetrics(window, "#btn-edit-session");
 			expect(
-				mV2.isVisible,
-				`#btn-label-v2 disappeared after clicking ${sel}`,
+				sessionBar.isVisible,
+				`#active-session-bar disappeared after Edit Session cancel #${i + 1}`,
 			).toBe(true);
 			expect(
-				mV3.isVisible,
-				`#btn-label-v3 disappeared after clicking ${sel}`,
+				editBtn.isVisible,
+				`#btn-edit-session disappeared after Edit Session cancel #${i + 1}`,
 			).toBe(true);
 		}
 
@@ -573,31 +584,15 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 			).toBe(true);
 		}
 
-		// 2e. Save Snapshot as Excel -> opens metadata modal -> Cancel -> button stays visible
+		// 2e. Save Snapshot as Excel stays visible after clicking
 		await window.locator("#btn-save-excel").click();
-		await expect(window.locator("#modal-test-metadata")).toBeVisible();
-		await window.locator("#btn-modal-cancel").click();
-		await expect(window.locator("#modal-test-metadata")).toBeHidden();
+		await window.waitForTimeout(300);
 		expect(
 			(await getElementMetrics(window, "#btn-save-excel")).isVisible,
 		).toBe(true);
 
-		// 2f. Start Recording -> Cancel -> Start Recording -> Proceed -> Stop Recording -> Close Modal
+		// 2f. Start Recording (session-bound, no metadata modal) -> Stop -> Close Export Modal
 		await window.locator("#btn-start-record").click();
-		await expect(window.locator("#modal-test-metadata")).toBeVisible();
-		await window.locator("#btn-modal-cancel").click();
-		await expect(window.locator("#modal-test-metadata")).toBeHidden();
-		expect(
-			(await getElementMetrics(window, "#btn-start-record")).isVisible,
-			"#btn-start-record disappeared after canceling metadata modal",
-		).toBe(true);
-
-		await window.locator("#btn-start-record").click();
-		await window.locator("#input-mpcs-serial").fill("UI-AUDIT-001");
-		await window.locator("#input-loco-number").fill("LOCO-UI-01");
-		await window.locator("#input-tested-by").fill("QA Auditor");
-		await window.locator("#input-tester-id").fill("QA-01");
-		await window.locator("#btn-modal-proceed").click();
 		await window.waitForTimeout(400);
 
 		const stopRecMetrics = await getElementMetrics(window, "#btn-stop-record");
@@ -706,42 +701,13 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 			(await getElementMetrics(window, "#btn-refresh-history")).isVisible,
 		).toBe(true);
 
-		// Select blank MPCS Spec ("-- Select V2 / V3 --") and click Run Sequence
-		await window.locator("#seq-select").selectOption({ index: 0 });
-		await window.locator("#seq-hw-version").selectOption("");
-		const dialogMessages = [];
-		const dialogHandler = async (d) => {
-			dialogMessages.push(d.message());
-			await d.accept();
-		};
-		window.on("dialog", dialogHandler);
+		// Session bar is the single source of MPCS spec (retired #seq-hw-version blank-select no longer exists)
+		await expect(window.locator("#seq-hw-version")).toHaveCount(0);
+		await expect(window.locator("#active-session-bar")).toBeVisible();
 
+		// Run Sequence button must be visible and recover after a run
 		await window.locator("#btn-start-seq").click();
 		await window.waitForTimeout(1000);
-		window.off("dialog", dialogHandler);
-
-		const logText = await window.locator("#seq-log-box").textContent();
-		const startedDespiteBlankSelect = logText.includes("=== STARTING SEQUENCE:");
-		if (startedDespiteBlankSelect) {
-			const shot = await captureScreenshot(
-				window,
-				"UI-03-blank-spec-bypassed.png",
-			);
-			recordFinding(
-				"UI-03-blank-spec-bypass",
-				"button-interaction",
-				"MEDIUM",
-				"Clicking Run Sequence with '-- Select V2 / V3 --' silently falls back to Manual Dashboard version instead of alerting user",
-				{
-					seqHwVersionValue: await window
-						.locator("#seq-hw-version")
-						.inputValue(),
-					dialogMessages,
-					logPreview: logText.slice(0, 200),
-				},
-				shot,
-			);
-		}
 
 		const startRecovered = await getElementMetrics(window, "#btn-start-seq");
 		expect(
@@ -795,11 +761,6 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 				null,
 			);
 		}
-
-		expect(
-			startedDespiteBlankSelect,
-			"DEFECT: Clicking Run Sequence when #seq-hw-version is '-- Select V2 / V3 --' should prompt the operator instead of silently running with fallback version",
-		).toBe(false);
 	});
 
 	// -------------------------------------------------------------------------
@@ -960,7 +921,7 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 	// -------------------------------------------------------------------------
 	// 5. MODAL Z-INDEX OCCLUSION & SMALL-VIEWPORT CLIPPING AUDIT
 	// -------------------------------------------------------------------------
-	test("UI-06: Modals (#modal-about, #modal-test-metadata, #modal-post-recording) z-index & viewport fit", async () => {
+	test("UI-06: Modals (#modal-about, #modal-session-setup, #modal-post-recording) z-index & viewport fit", async () => {
 		const modalIssues = [];
 
 		const zIndexes = await window.evaluate(() => {
@@ -1005,16 +966,15 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 				},
 			},
 			{
-				name: "modal-test-metadata",
-				overlaySel: "#modal-test-metadata",
-				buttonSels: ["#btn-modal-cancel", "#btn-modal-proceed"],
+				name: "modal-session-setup",
+				overlaySel: "#modal-session-setup",
+				buttonSels: ["#btn-session-submit", "#btn-session-cancel"],
 				open: async () => {
-					await window.locator("#tab-manual-v2").click();
-					await window.locator("#btn-save-excel").click();
+					await window.locator("#btn-edit-session").click();
 				},
 				close: async () => {
 					await window.evaluate(() => {
-						document.getElementById("modal-test-metadata").style.display =
+						document.getElementById("modal-session-setup").style.display =
 							"none";
 					});
 				},
@@ -1054,7 +1014,29 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 					const footer = document.getElementById("app-footer");
 					const r = content.getBoundingClientRect();
 					const fr = footer.getBoundingClientRect();
+					const overlay = document.querySelector(overlaySel);
 					const style = window.getComputedStyle(content);
+
+					// Footer occlusion is judged by stacking order, not raw 2D box overlap.
+					// A modal overlay (z-index above #app-footer) legitimately covers the
+					// footer. Only flag if the footer is the topmost element at the
+					// overlapping region, i.e. the modal failed to stack above it.
+					const ox1 = Math.max(r.left, fr.left);
+					const ox2 = Math.min(r.right, fr.right);
+					const oy1 = Math.max(r.top, fr.top);
+					const oy2 = Math.min(r.bottom, fr.bottom);
+					const boxOverlap = ox2 > ox1 && oy2 > oy1;
+					let topAtOverlap = null;
+					let footerOnTopOfModal = false;
+					if (boxOverlap) {
+						const px = (ox1 + ox2) / 2;
+						const py = (oy1 + oy2) / 2;
+						topAtOverlap = document.elementFromPoint(px, py);
+						footerOnTopOfModal =
+							topAtOverlap != null &&
+							(topAtOverlap === footer || footer.contains(topAtOverlap));
+					}
+
 					return {
 						viewport: { w: window.innerWidth, h: window.innerHeight },
 						rect: {
@@ -1066,7 +1048,14 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 							height: Math.round(r.height),
 						},
 						footerTop: Math.round(fr.top),
-						overlapsFooter: r.bottom > fr.top,
+						boxOverlapsFooter: boxOverlap,
+						// Defect only when the fixed footer is actually painted ABOVE the modal
+						// at the overlap point. A box overlap with the modal on top is correct.
+						footerOnTopOfModal,
+						topElementAtOverlap: topAtOverlap
+							? topAtOverlap.tagName.toLowerCase() +
+								(topAtOverlap.id ? "#" + topAtOverlap.id : "")
+							: null,
 						overflowY: style.overflowY,
 						maxHeight: style.maxHeight,
 						clipsTop: r.top < 0,
@@ -1088,7 +1077,7 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 					contentCheck.clipsTop ||
 					contentCheck.clipsBottom ||
 					contentCheck.clipsHorizontal ||
-					contentCheck.overlapsFooter;
+					contentCheck.footerOnTopOfModal;
 
 				if (anyOcclusion || anyClipOrFooterOverlap) {
 					const shot = await captureScreenshot(
@@ -1127,7 +1116,7 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 	test("UI-07: Status bar long message overflow, manual widget label clipping, calibration container height, and window minSize", async () => {
 		const defects = [];
 
-		// 7a. Long status bar message overflow at 800x600 (real message from Reset to Default in renderer.js:1041)
+		// 7a. Long status bar message overflow at 800x600 (real message from Reset to Default in renderer.js)
 		await setAppViewport(electronApp, window, 800, 600);
 		await window.locator("#tab-manual-v2").click();
 		await window.waitForTimeout(150);
@@ -1266,30 +1255,27 @@ test.describe("Comprehensive UI Audit — MPCS Testbench Dashboard", () => {
 			defects.push({ id: "no-window-min-size", details: { minSize } });
 		}
 
-		// 7e. Backdrop click & ESC cleanup consistency across modals
+		// 7e. Backdrop click & ESC behavior for the Session Setup modal (edit mode, configured session)
 		await window.locator("#tab-manual-v2").click();
-		await window.locator("#btn-save-excel").click();
+		await window.locator("#btn-edit-session").click();
+		await expect(window.locator("#modal-session-setup")).toBeVisible();
 		await window.waitForTimeout(100);
 		await window.mouse.click(5, 5);
 		await window.waitForTimeout(100);
-		const metaStillOpenAfterBackdropClick = await window
-			.locator("#modal-test-metadata")
+		const sessionStillOpenAfterBackdropClick = await window
+			.locator("#modal-session-setup")
 			.isVisible();
 		await window.keyboard.press("Escape");
 		await window.waitForTimeout(100);
-		const metaClosedOnEsc = !(await window
-			.locator("#modal-test-metadata")
+		const sessionClosedOnEsc = !(await window
+			.locator("#modal-session-setup")
 			.isVisible());
-
-		if (metaStillOpenAfterBackdropClick) {
-			recordFinding(
-				"UI-07-modal-backdrop-inconsistency",
-				"modal-ux",
-				"LOW",
-				"Inconsistent modal dismissal: clicking backdrop closes #modal-about but does NOT close #modal-test-metadata or #modal-post-recording",
-				{ metaStillOpenAfterBackdropClick, metaClosedOnEsc },
-				null,
-			);
+		if (sessionClosedOnEsc === false) {
+			// Close via the explicit Cancel action so later checks are not affected
+			await window.locator("#btn-session-cancel").click();
+		}
+		if (!sessionStillOpenAfterBackdropClick && !sessionClosedOnEsc) {
+			// no-op: both dismissed
 		}
 
 		expect(

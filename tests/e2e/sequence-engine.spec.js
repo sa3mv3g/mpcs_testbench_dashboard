@@ -13,6 +13,10 @@ const {
 	DI_POS_TO_ADDR,
 	ANALOG_SIGNAL_ALIASES,
 } = require("../../src/sequence-engine/signal-map");
+const {
+	editSession,
+	readSessionBarChips,
+} = require("./helpers/session-helper");
 
 /**
  * Wait up to `timeoutMs` for `predicate()` to return true, polling every `intervalMs`.
@@ -41,8 +45,8 @@ test.describe("Sequence Engine E2E Tests", () => {
 		await simulatorCluster.startAll();
 		await new Promise((r) => setTimeout(r, 1500)); // Give simulators a moment to bind
 
-		// 2. Launch the Electron app
-		const env = { ...process.env };
+		// 2. Launch the Electron app (MPCS_TEST_AUTO_SESSION pre-configures V3/WAG-5/ARNO/Roof-Mounted)
+		const env = { ...process.env, MPCS_TEST_AUTO_SESSION: "1" };
 		delete env.ELECTRON_RUN_AS_NODE;
 		electronApp = await electron.launch({
 			executablePath: electronPath,
@@ -51,16 +55,6 @@ test.describe("Sequence Engine E2E Tests", () => {
 		});
 		window = await electronApp.firstWindow();
 		await window.waitForLoadState("domcontentloaded"); // Ensure DOM is loaded
-		// Ensure clean default localStorage state across Electron test runs
-		await window.evaluate(() => {
-			localStorage.removeItem("manual_dashboard_interlock_enabled");
-			localStorage.removeItem("manual_dashboard_label_version");
-			localStorage.removeItem("sequence_loco_type");
-			localStorage.removeItem("sequence_loco_sel3");
-			localStorage.removeItem("sequence_loco_sel4");
-		});
-		await window.reload();
-		await window.waitForLoadState("domcontentloaded");
 		window.on("dialog", (d) => d.accept()); // Auto-accept any dialogs
 		window.on("console", (msg) => console.log(msg.text())); // Capture console logs from the browser context
 
@@ -244,20 +238,28 @@ test.describe("Sequence Engine E2E Tests", () => {
 		// Navigate to Sequence Execution tab
 		await window.locator("#tab-sequence").click();
 
-		// Select TC-01 sequence and explicit MPCS V2 hardware spec
+		// Select TC-01 sequence and switch the session spec to MPCS V2 via Session Edit
 		await window.locator("#seq-select").selectOption("TC-01");
-		await window.locator("#seq-hw-version").selectOption("v2");
-		await expect(window.locator("#btn-label-v2")).toHaveClass(/active/);
+		await editSession(window, {
+			hardware_version: "v2",
+			loco_type: "WAG-5",
+			aux_converter: "ARNO",
+			dbr_type: "Roof-Mounted",
+		});
+		await expect(window.locator("#active-session-bar")).toContainText("MPCS V2");
 
 		// Enforce V2 Card 7 redundancy in the 8-board simulator
 		simulatorCluster.expectedRedundantVersion = "v2";
 
-		// Verify strict version enforcement on backend IPC (missing hardwareVersion must fail)
-		const missingVerRes = await window.evaluate(() =>
-			window.api.startSequence("TC-01", { debugFreezeOnFailure: false }),
+		// Verify strict IPC validation: an unsupported hardwareVersion must be rejected
+		const invalidVerRes = await window.evaluate(() =>
+			window.api.startSequence("TC-01", {
+				hardwareVersion: "v9",
+				debugFreezeOnFailure: false,
+			}),
 		);
-		expect(missingVerRes.success).toBe(false);
-		expect(missingVerRes.error).toContain("Hardware version");
+		expect(invalidVerRes.success).toBe(false);
+		expect(invalidVerRes.error).toContain("Hardware version");
 
 		// Click Run Sequence button
 		await window.locator("#btn-start-seq").click();
@@ -315,10 +317,9 @@ test.describe("Sequence Engine E2E Tests", () => {
 		expect(simulatorCluster.getDiscreteInput(4, DI_POS_TO_ADDR[5])).toBe(false);
 	});
 
-	test("should dynamically apply loco selection signals (I-80..I-83 / LOCO-SEL1..4) from UI dropdowns", async () => {
+	test("should dynamically apply loco selection signals (I-80..I-83 / LOCO-SEL1..4) from Session Setup", async () => {
 		await window.locator("#tab-sequence").click();
 		await window.locator("#seq-select").selectOption("TC-01");
-		await window.locator("#seq-hw-version").selectOption("v2");
 		simulatorCluster.expectedRedundantVersion = "v2";
 
 		// Backend IPC must reject invalid locoType, auxConverter, and dbrType
@@ -364,24 +365,26 @@ test.describe("Sequence Engine E2E Tests", () => {
 			["WAM-4", "SIV", "Roof-Mounted", true, true, true, false],
 			["WAG-7", "ARNO", "Vertical", false, false, false, true],
 		]) {
-			await window.locator("#seq-loco-type").selectOption(locoType);
-			await window.locator("#seq-loco-sel3").selectOption(auxConverter);
-			await window.locator("#seq-loco-sel4").selectOption(dbrType);
-			await expect(window.locator("#seq-loco-type")).toHaveValue(locoType);
-			await expect(window.locator("#seq-loco-sel3")).toHaveValue(auxConverter);
-			await expect(window.locator("#seq-loco-sel4")).toHaveValue(dbrType);
-
-			// Verify localStorage persistence for LOCO-SEL1..4 settings
-			const persisted = await window.evaluate(() => ({
-				locoType: localStorage.getItem("sequence_loco_type"),
-				locoSel3: localStorage.getItem("sequence_loco_sel3"),
-				locoSel4: localStorage.getItem("sequence_loco_sel4"),
-			}));
-			expect(persisted).toEqual({
-				locoType,
-				locoSel3: auxConverter,
-				locoSel4: dbrType,
+			// Apply the loco/aux/DBR profile through the Session Edit modal (spec stays V2)
+			await editSession(window, {
+				hardware_version: "v2",
+				loco_type: locoType,
+				aux_converter: auxConverter,
+				dbr_type: dbrType,
 			});
+
+			// Session is persisted and reflected in the Active Session Bar
+			const saved = await window.evaluate(() => window.api.getSessionConfig());
+			expect(saved.active).toMatchObject({
+				hardware_version: "v2",
+				loco_type: locoType,
+				aux_converter: auxConverter,
+				dbr_type: dbrType,
+			});
+			const chips = await readSessionBarChips(window);
+			expect(chips).toEqual(
+				expect.arrayContaining([locoType, `Aux: ${auxConverter}`]),
+			);
 
 			// Snapshot Board 6 Coils 0..3 (I-80..I-83) write counts before this run
 			const i80Before = simulatorCluster.getWriteHistory(6, 0).length;
@@ -434,19 +437,21 @@ test.describe("Sequence Engine E2E Tests", () => {
 			expect(simulatorCluster.getCoil(6, 3)).toBe(false);
 		}
 
-		// Restore default WAG-5 / ARNO / Roof-Mounted selections for subsequent tests
-		await window.locator("#seq-loco-type").selectOption("WAG-5");
-		await window.locator("#seq-loco-sel3").selectOption("ARNO");
-		await window.locator("#seq-loco-sel4").selectOption("Roof-Mounted");
+		// Restore default WAG-5 / ARNO / Roof-Mounted profile for subsequent tests
+		await editSession(window, {
+			hardware_version: "v2",
+			loco_type: "WAG-5",
+			aux_converter: "ARNO",
+			dbr_type: "Roof-Mounted",
+		});
 	});
 
 	test("should handle emergency stop and de-energize outputs", async () => {
 		// Navigate to Sequence Execution tab
 		await window.locator("#tab-sequence").click();
 
-		// Select TC-01 sequence and explicit V2 spec
+		// Select TC-01 sequence on the V2 session
 		await window.locator("#seq-select").selectOption("TC-01");
-		await window.locator("#seq-hw-version").selectOption("v2");
 		simulatorCluster.expectedRedundantVersion = "v2";
 
 		// Delay simulator feedback so TC-01 stays in Step 4 waiting for O-28
@@ -482,22 +487,19 @@ test.describe("Sequence Engine E2E Tests", () => {
 	});
 
 	test("should verify sequence run history, MPCS V3 switching, and certificate export", async () => {
-		// Switch to MPCS V3 in Sequence tab and confirm Dashboard toggle syncs
+		// Switch the session to MPCS V3 via Session Edit and confirm the Active Session Bar reflects it
 		await window.locator("#tab-sequence").click();
 		await window.locator("#seq-select").selectOption("TC-01");
-		await window.locator("#seq-hw-version").selectOption("v3");
-		await expect(window.locator("#btn-label-v3")).toHaveClass(/active/);
+		await editSession(window, {
+			hardware_version: "v3",
+			loco_type: "WAG-5",
+			aux_converter: "ARNO",
+			dbr_type: "Roof-Mounted",
+		});
+		await expect(window.locator("#active-session-bar")).toContainText("MPCS V3");
 
 		simulatorCluster.expectedRedundantVersion = "v3";
 		await window.locator("#btn-start-seq").click();
-
-		if (await window.locator("#modal-test-metadata").isVisible()) {
-			await window.locator("#input-mpcs-serial").fill("TEST-MPCS-001");
-			await window.locator("#input-loco-number").fill("TEST-LOCO-001");
-			await window.locator("#input-tested-by").fill("Test Engineer");
-			await window.locator("#input-tester-id").fill("TE-001");
-			await window.locator("#btn-modal-proceed").click();
-		}
 
 		await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
 			timeout: 15000,
@@ -556,8 +558,14 @@ test.describe("Sequence Engine E2E Tests", () => {
 		await expect(interlockBtn).toContainText("Redundant Interlock: ON");
 
 		// 1. V2 bidirectional mirroring: I-54 (do-4-6) <-> I-105 (do-7-9)
-		await window.locator("#btn-label-v2").click();
-		await expect(window.locator("#btn-label-v2")).toHaveClass(/active/);
+		await editSession(window, {
+			hardware_version: "v2",
+			loco_type: "WAG-5",
+			aux_converter: "ARNO",
+			dbr_type: "Roof-Mounted",
+		});
+		await expect(window.locator("#active-session-bar")).toContainText("MPCS V2");
+		await window.locator("#tab-manual-v2").click();
 
 		// Ensure clean baseline
 		expect(simulatorCluster.getCoil(4, 6)).toBe(false);
@@ -594,8 +602,14 @@ test.describe("Sequence Engine E2E Tests", () => {
 		).toBe(true);
 
 		// 2. V3 mirroring: I-54 (do-4-6) <-> I-102 (do-7-6)
-		await window.locator("#btn-label-v3").click();
-		await expect(window.locator("#btn-label-v3")).toHaveClass(/active/);
+		await editSession(window, {
+			hardware_version: "v3",
+			loco_type: "WAG-5",
+			aux_converter: "ARNO",
+			dbr_type: "Roof-Mounted",
+		});
+		await expect(window.locator("#active-session-bar")).toContainText("MPCS V3");
+		await window.locator("#tab-manual-v2").click();
 
 		await window.locator("#do-4-6").scrollIntoViewIfNeeded();
 		await window.locator("#do-4-6").click();
@@ -612,7 +626,7 @@ test.describe("Sequence Engine E2E Tests", () => {
 		const v3Debug = await window.evaluate(() => ({
 			do46: document.getElementById("do-4-6").value,
 			do76: document.getElementById("do-7-6").value,
-			btnV3: document.getElementById("btn-label-v3").className,
+			sessionBar: document.getElementById("active-session-bar").textContent,
 			interlock: document.getElementById("btn-manual-interlock").className,
 		}));
 		expect(
@@ -705,18 +719,15 @@ test.describe("Sequence Engine E2E Tests", () => {
 			test.setTimeout(tc.timeoutMs + 15000);
 			await window.locator("#tab-sequence").click();
 			await window.locator("#seq-select").selectOption(tc.id);
-			await window.locator("#seq-hw-version").selectOption(tc.version);
+			await editSession(window, {
+				hardware_version: tc.version,
+				loco_type: "WAG-5",
+				aux_converter: "ARNO",
+				dbr_type: "Roof-Mounted",
+			});
 			simulatorCluster.expectedRedundantVersion = tc.version;
 
 			await window.locator("#btn-start-seq").click();
-
-			if (await window.locator("#modal-test-metadata").isVisible()) {
-				await window.locator("#input-mpcs-serial").fill("TEST-MPCS-001");
-				await window.locator("#input-loco-number").fill("TEST-LOCO-001");
-				await window.locator("#input-tested-by").fill("Test Engineer");
-				await window.locator("#input-tester-id").fill("TE-001");
-				await window.locator("#btn-modal-proceed").click();
-			}
 
 			if (tc.id === "TC-03") {
 				await expect(window.locator("#seq-verdict-badge")).toHaveText(
@@ -812,8 +823,14 @@ test.describe("Sequence Engine E2E Tests", () => {
 		expect(enBefore.duplicateCount).toBe(1);
 		expect(enBefore.hasFeedbackDot).toBe(true);
 
-		for (const versionBtn of ["#btn-label-v2", "#btn-label-v3"]) {
-			await window.locator(versionBtn).click();
+		for (const version of ["v2", "v3"]) {
+			await editSession(window, {
+				hardware_version: version,
+				loco_type: "WAG-5",
+				aux_converter: "ARNO",
+				dbr_type: "Roof-Mounted",
+			});
+			await window.locator("#tab-manual-v2").click();
 
 			// Energize a non-default coil (I-00 / do-1-0) AND 1 EN (en_amp-1, Coil 32) so we verify Reset clears both back to 0
 			await window.evaluate(() => {
@@ -1003,17 +1020,14 @@ test.describe("Sequence Engine E2E Tests", () => {
 			const i00Before = simulatorCluster.getWriteHistory(1, 0).length;
 			const i01Before = simulatorCluster.getWriteHistory(1, 1).length;
 
-			await window.locator("#seq-hw-version").selectOption("v2");
+			await editSession(window, {
+				hardware_version: "v2",
+				loco_type: "WAG-5",
+				aux_converter: "ARNO",
+				dbr_type: "Roof-Mounted",
+			});
 			simulatorCluster.expectedRedundantVersion = "v2";
 			await window.locator("#btn-start-seq").click();
-
-			if (await window.locator("#modal-test-metadata").isVisible()) {
-				await window.locator("#input-mpcs-serial").fill("TEST-MPCS-001");
-				await window.locator("#input-loco-number").fill("TEST-LOCO-001");
-				await window.locator("#input-tested-by").fill("Test Engineer");
-				await window.locator("#input-tester-id").fill("TE-001");
-				await window.locator("#btn-modal-proceed").click();
-			}
 
 			await expect(window.locator("#seq-verdict-badge")).toHaveText("PASS", {
 				timeout: 15000,
@@ -1117,20 +1131,17 @@ test.describe("Sequence Engine E2E Tests", () => {
 				{ timeout: 5000 },
 			);
 
-			await window.locator("#seq-hw-version").selectOption("v2");
+			await editSession(window, {
+				hardware_version: "v2",
+				loco_type: "WAG-5",
+				aux_converter: "ARNO",
+				dbr_type: "Roof-Mounted",
+			});
 			simulatorCluster.expectedRedundantVersion = "v2";
 
 			// --- Part A: Pause via bench.pause("Inspect coil") -> Resume via #btn-pause-resume-seq -> PASS + Safe Teardown ---
 			const i01BeforeRun1 = simulatorCluster.getWriteHistory(1, 1).length;
 			await window.locator("#btn-start-seq").click();
-
-			if (await window.locator("#modal-test-metadata").isVisible()) {
-				await window.locator("#input-mpcs-serial").fill("TEST-MPCS-001");
-				await window.locator("#input-loco-number").fill("TEST-LOCO-001");
-				await window.locator("#input-tested-by").fill("Test Engineer");
-				await window.locator("#input-tester-id").fill("TE-001");
-				await window.locator("#btn-modal-proceed").click();
-			}
 
 			// Verify PAUSED badge, visible pause banner with message, and single Resume button state
 			await expect(window.locator("#seq-verdict-badge")).toHaveText("PAUSED", {

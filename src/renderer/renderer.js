@@ -98,15 +98,27 @@ document.addEventListener("DOMContentLoaded", async () => {
 		});
 	}
 
+	// --- Startup Test Session State (plans/startup-session-setup-ux.md §6.2) ---
+	// Mirrors main-process session:get / session:updated payloads. Single source of truth
+	// for the hardware profile and unit provenance used by Manual and Sequence dashboards.
+	const sessionState = {
+		configured: false,
+		benchOnly: false,
+		active: null,
+		lastSaved: null,
+		isLocked: false,
+		lockReason: null,
+	};
+	let isManualRecordingActive = false;
+
 	// Global ESC key to close open modals
 	document.addEventListener("keydown", (e) => {
 		if (e.key === "Escape") {
 			if (modalAbout && modalAbout.style.display === "flex") {
 				modalAbout.style.display = "none";
 			}
-			const modalMeta = document.getElementById("modal-test-metadata");
-			if (modalMeta && modalMeta.style.display === "flex") {
-				modalMeta.style.display = "none";
+			if (isSessionModalOpen()) {
+				handleSessionEscape();
 			}
 			const modalPost = document.getElementById("modal-post-recording");
 			if (modalPost && modalPost.style.display === "flex") {
@@ -483,16 +495,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 		});
 	}
 
+	// Active hardware spec comes exclusively from the session (plans §5.2). Bench/unconfigured mode defaults to V3.
 	const getActiveManualHardwareVersion = () => {
-		const bV2 = document.getElementById("btn-label-v2");
-		const bV3 = document.getElementById("btn-label-v3");
-		if (bV2 && bV2.classList.contains("active")) return "v2";
-		if (bV3 && bV3.classList.contains("active")) return "v3";
-		try {
-			const stored = localStorage.getItem("manual_dashboard_label_version");
-			if (stored === "v2" || stored === "v3") return stored;
-		} catch (e) {}
-		return null;
+		if (sessionState.configured && sessionState.active) {
+			return sessionState.active.hardware_version === "v2" ? "v2" : "v3";
+		}
+		return "v3";
 	};
 
 	const setSwitchElementValue = (el, targetVal) => {
@@ -1054,62 +1062,632 @@ document.addEventListener("DOMContentLoaded", async () => {
 		.getElementById("btn-refresh-layout")
 		.addEventListener("click", renderManualDashboard);
 
-	// --- Test Provenance Metadata Modal Handling ---
-	const modalMetadata = document.getElementById("modal-test-metadata");
-	const inputMpcsSerial = document.getElementById("input-mpcs-serial");
-	const inputLocoNumber = document.getElementById("input-loco-number");
-	const inputTestedBy = document.getElementById("input-tested-by");
-	const inputTesterId = document.getElementById("input-tester-id");
-	const btnModalCancel = document.getElementById("btn-modal-cancel");
-	const btnModalProceed = document.getElementById("btn-modal-proceed");
+	// --- Startup Test Session Setup Modal (plans/startup-session-setup-ux.md §3, §4, §7.3) ---
+	const modalSession = document.getElementById("modal-session-setup");
+	const formSession = document.getElementById("form-session-setup");
+	const sessionSpecGroup = document.getElementById("session-spec-group");
+	const sessionSpecErr = document.getElementById("err-session-spec");
+	const sessionHint = document.getElementById("session-footer-hint");
+	const sessionTitle = document.getElementById("session-modal-title");
+	const sessionPendingBanner = document.getElementById("session-pending-banner");
+	const sessionPrefillBanner = document.getElementById("session-prefill-banner");
+	const sessionPrefillText = document.getElementById("session-prefill-text");
+	const btnSessionBench = document.getElementById("btn-session-bench");
+	const btnSessionCancel = document.getElementById("btn-session-cancel");
+	const btnSessionSubmit = document.getElementById("btn-session-submit");
+	const btnSessionNewUnit = document.getElementById("btn-session-new-unit");
+	const btnEditSession = document.getElementById("btn-edit-session");
+	const sessionBarEl = document.getElementById("active-session-bar");
+	const sessionBarChips = document.getElementById("session-bar-chips");
+	const sessionBarBench = document.getElementById("session-bar-bench");
+	const sessionLockNote = document.getElementById("session-lock-note");
+	const sessionHwNotice = document.getElementById("session-hw-notice");
 
-	let onMetadataConfirmedCallback = null;
+	const SESSION_TEXT_FIELDS = [
+		{ key: "mpcs_serial_number", inputId: "session-mpcs-serial", errId: "err-session-mpcs-serial", label: "MPCS Serial Number", max: 80 },
+		{ key: "loco_number", inputId: "session-loco-number", errId: "err-session-loco-number", label: "LOCO Number", max: 80 },
+		{ key: "tested_by", inputId: "session-tested-by", errId: "err-session-tested-by", label: "Tested By", max: 80 },
+		{ key: "tester_id", inputId: "session-tester-id", errId: "err-session-tester-id", label: "Tester ID", max: 40 },
+	];
+	const SESSION_DEFAULTS = { loco_type: "WAG-5", aux_converter: "ARNO", dbr_type: "Roof-Mounted" };
+	const SESSION_REQUIRED_BANNER =
+		"Session setup is required before running tests or exporting reports.";
+	const LEGACY_SESSION_KEYS = [
+		"manual_dashboard_label_version",
+		"sequence_loco_type",
+		"sequence_loco_sel3",
+		"sequence_loco_sel4",
+	];
+	const HW_PROFILE_FIELDS = ["hardware_version", "loco_type", "aux_converter", "dbr_type"];
 
-	const openMetadataModal = async (callback) => {
-		onMetadataConfirmedCallback = callback;
-		if (window.api && window.api.getTestMetadata) {
-			const meta = await window.api.getTestMetadata();
-			if (meta) {
-				inputMpcsSerial.value = meta.mpcs_serial_number || "";
-				inputLocoNumber.value = meta.loco_number || "";
-				inputTestedBy.value = meta.tested_by || "";
-				inputTesterId.value = meta.tester_id || "";
+	// Modal modes: "startup" (Esc/backdrop ignored), "edit" (Cancel/Esc close, no bench skip),
+	// "intercept" (opened by a gated action; Cancel/Esc close and drop the pending action).
+	let sessionModalMode = null;
+	let sessionPendingAction = null;
+	let sessionEditPostRecordingId = null;
+	let sessionLastFieldErrors = {};
+	let sessionLegacyPrefill = null;
+	let sessionHwNoticeTimer = null;
+
+	const sessionReady = () => sessionState.configured && !!sessionState.active;
+
+	const isSessionModalOpen = () =>
+		!!modalSession && modalSession.style.display === "flex";
+
+	const getSessionProvenance = () => {
+		const s = sessionState.active || {};
+		return {
+			mpcs_serial_number: s.mpcs_serial_number || "",
+			loco_number: s.loco_number || "",
+			tested_by: s.tested_by || "",
+			tester_id: s.tester_id || "",
+		};
+	};
+
+	// I-80..I-83 LOCO SEL bit mapping per TC 119 Part III §2.0 (see plans §2.1).
+	const computeSessionDipBits = (profile) => {
+		const loco = profile.loco_type;
+		return {
+			"I-80": loco === "WAG-5" || loco === "WAM-4" ? 1 : 0,
+			"I-81": loco === "WAP-4" || loco === "WAM-4" ? 1 : 0,
+			"I-82": profile.aux_converter === "SIV" ? 1 : 0,
+			"I-83": profile.dbr_type === "Vertical" ? 1 : 0,
+		};
+	};
+
+	const getCheckedSessionValue = (name) => {
+		const input = formSession.querySelector(`input[name="${name}"]:checked`);
+		return input ? input.value : null;
+	};
+
+	const setCheckedSessionValue = (name, value) => {
+		formSession.querySelectorAll(`input[name="${name}"]`).forEach((input) => {
+			input.checked = input.value === value;
+		});
+		syncSessionCardStates();
+	};
+
+	const readSessionForm = () => {
+		const payload = {
+			hardware_version: getCheckedSessionValue("session-spec"),
+			loco_type: getCheckedSessionValue("session-loco"),
+			aux_converter: getCheckedSessionValue("session-aux"),
+			dbr_type: getCheckedSessionValue("session-dbr"),
+		};
+		for (const f of SESSION_TEXT_FIELDS) {
+			payload[f.key] = document.getElementById(f.inputId).value.trim();
+		}
+		return payload;
+	};
+
+	const updateSessionDipPreview = () => {
+		const form = readSessionForm();
+		const bits = computeSessionDipBits({
+			loco_type: form.loco_type || SESSION_DEFAULTS.loco_type,
+			aux_converter: form.aux_converter || SESSION_DEFAULTS.aux_converter,
+			dbr_type: form.dbr_type || SESSION_DEFAULTS.dbr_type,
+		});
+		const dipIds = { "I-80": "dip-i80", "I-81": "dip-i81", "I-82": "dip-i82", "I-83": "dip-i83" };
+		for (const [sig, elId] of Object.entries(dipIds)) {
+			const el = document.getElementById(elId);
+			if (!el) continue;
+			el.textContent = `${sig}: ${bits[sig]}`;
+			el.classList.toggle("is-on", bits[sig] === 1);
+		}
+	};
+
+	const syncSessionCardStates = () => {
+		formSession.querySelectorAll(".session-seg-card").forEach((card) => {
+			const input = card.querySelector("input[type='radio']");
+			card.classList.toggle("is-selected", !!(input && input.checked));
+		});
+		updateSessionDipPreview();
+	};
+
+	const validateSessionForm = (payload) => {
+		const errors = {};
+		if (payload.hardware_version !== "v2" && payload.hardware_version !== "v3") {
+			errors.hardware_version = "Select MPCS V2 or V3 hardware specification.";
+		}
+		for (const f of SESSION_TEXT_FIELDS) {
+			const value = payload[f.key];
+			if (!value) {
+				errors[f.key] = `${f.label} is required.`;
+			} else if (value.length > f.max) {
+				errors[f.key] = `${f.label} must be ${f.max} characters or fewer.`;
 			}
 		}
-		modalMetadata.style.display = "flex";
-		inputMpcsSerial.focus();
+		return errors;
 	};
 
-	const closeMetadataModal = () => {
-		modalMetadata.style.display = "none";
-		onMetadataConfirmedCallback = null;
+	const clearSessionErrors = () => {
+		sessionSpecErr.hidden = true;
+		sessionSpecGroup.classList.remove("is-invalid");
+		for (const f of SESSION_TEXT_FIELDS) {
+			const input = document.getElementById(f.inputId);
+			input.classList.remove("input-invalid");
+			input.removeAttribute("aria-invalid");
+			const errEl = document.getElementById(f.errId);
+			errEl.hidden = true;
+			errEl.textContent = "";
+		}
 	};
 
-	btnModalCancel.addEventListener("click", closeMetadataModal);
+	const applySessionErrors = (errors) => {
+		clearSessionErrors();
+		if (errors.hardware_version) {
+			sessionSpecErr.textContent = errors.hardware_version;
+			sessionSpecErr.hidden = false;
+			sessionSpecGroup.classList.add("is-invalid");
+		}
+		for (const f of SESSION_TEXT_FIELDS) {
+			if (!errors[f.key]) continue;
+			const input = document.getElementById(f.inputId);
+			const errEl = document.getElementById(f.errId);
+			input.classList.add("input-invalid");
+			input.setAttribute("aria-invalid", "true");
+			errEl.textContent = errors[f.key];
+			errEl.hidden = false;
+		}
+		sessionLastFieldErrors = errors;
+	};
 
-	btnModalProceed.addEventListener("click", async () => {
-		const mpcs_serial_number = inputMpcsSerial.value.trim();
-		const loco_number = inputLocoNumber.value.trim();
-		const tested_by = inputTestedBy.value.trim();
-		const tester_id = inputTesterId.value.trim();
-
-		if (!mpcs_serial_number || !loco_number || !tested_by || !tester_id) {
-			alert("Please fill in all 4 test metadata fields before proceeding.");
+	const focusFirstSessionError = (errors) => {
+		if (errors.hardware_version) {
+			const target =
+				formSession.querySelector("input[name='session-spec']:checked") ||
+				formSession.querySelector("input[name='session-spec']");
+			if (target) target.focus();
 			return;
 		}
+		const field = SESSION_TEXT_FIELDS.find((f) => errors[f.key]);
+		if (field) document.getElementById(field.inputId).focus();
+	};
 
-		const metadata = { mpcs_serial_number, loco_number, tested_by, tester_id };
-		if (window.api && window.api.saveTestMetadata) {
-			await window.api.saveTestMetadata(metadata);
+	// Errors clear dynamically as the operator corrects fields (only after a failed submit).
+	const revalidateSessionForm = () => {
+		if (Object.keys(sessionLastFieldErrors).length === 0) return;
+		const errors = validateSessionForm(readSessionForm());
+		applySessionErrors(errors);
+		sessionHint.textContent = Object.keys(errors).length
+			? "Please complete the highlighted fields"
+			: "";
+	};
+
+	const populateSessionForm = (source, legacy) => {
+		const base = source || {};
+		const prefs = legacy || {};
+		setCheckedSessionValue(
+			"session-spec",
+			base.hardware_version || prefs.hardware_version || null,
+		);
+		setCheckedSessionValue(
+			"session-loco",
+			base.loco_type || prefs.loco_type || SESSION_DEFAULTS.loco_type,
+		);
+		setCheckedSessionValue(
+			"session-aux",
+			base.aux_converter || prefs.aux_converter || SESSION_DEFAULTS.aux_converter,
+		);
+		setCheckedSessionValue(
+			"session-dbr",
+			base.dbr_type || prefs.dbr_type || SESSION_DEFAULTS.dbr_type,
+		);
+		for (const f of SESSION_TEXT_FIELDS) {
+			document.getElementById(f.inputId).value = base[f.key] || "";
+		}
+	};
+
+	const focusInitialSessionField = () => {
+		if (!getCheckedSessionValue("session-spec")) {
+			const firstSpec = formSession.querySelector("input[name='session-spec']");
+			if (firstSpec) firstSpec.focus();
+			return;
+		}
+		const empty = SESSION_TEXT_FIELDS.find(
+			(f) => !document.getElementById(f.inputId).value,
+		);
+		document.getElementById((empty || SESSION_TEXT_FIELDS[0]).inputId).focus();
+	};
+
+	function openSessionModal({ mode, pendingAction = null, banner = "", postRecordingId = null }) {
+		sessionModalMode = mode;
+		sessionPendingAction = pendingAction;
+		sessionEditPostRecordingId = postRecordingId;
+		clearSessionErrors();
+		sessionLastFieldErrors = {};
+		sessionHint.textContent = "";
+
+		const useActive = sessionReady();
+		const source = useActive ? sessionState.active : sessionState.lastSaved || null;
+		populateSessionForm(source, useActive ? null : sessionLegacyPrefill);
+
+		const isEditing = mode === "edit";
+		const hasData = !!(source && source.mpcs_serial_number);
+		sessionPrefillBanner.hidden = !hasData;
+		if (hasData) {
+			const when =
+				!useActive && source.updated_at ? ` (${source.updated_at})` : "";
+			sessionPrefillText.textContent = useActive
+				? "Editing active session"
+				: `Prefilled from last session${when}`;
 		}
 
-		modalMetadata.style.display = "none";
-		if (typeof onMetadataConfirmedCallback === "function") {
-			const cb = onMetadataConfirmedCallback;
-			onMetadataConfirmedCallback = null;
-			cb(metadata);
+		sessionPendingBanner.textContent = banner || "";
+		sessionPendingBanner.hidden = !banner;
+		sessionTitle.textContent = isEditing
+			? "Edit Test Session"
+			: "MPCS Test Session Setup";
+		btnSessionSubmit.textContent = isEditing
+			? "💾 Save Session Changes"
+			: "▶ Start Testing Session";
+		btnSessionBench.hidden = isEditing || useActive;
+		btnSessionCancel.hidden = mode === "startup";
+
+		syncSessionCardStates();
+		modalSession.style.display = "flex";
+		focusInitialSessionField();
+	}
+
+	function closeSessionModal() {
+		const wasEdit = sessionModalMode === "edit";
+		modalSession.style.display = "none";
+		sessionModalMode = null;
+		sessionPendingAction = null;
+		sessionEditPostRecordingId = null;
+		sessionLastFieldErrors = {};
+		if (wasEdit && btnEditSession && !btnEditSession.disabled) {
+			btnEditSession.focus();
+		}
+	}
+
+	function handleSessionEscape() {
+		// Initial unconfigured startup gate ignores Esc to prevent accidental unconfigured entry.
+		if (!isSessionModalOpen() || sessionModalMode === "startup") return;
+		closeSessionModal();
+	}
+
+	// Gate for Run Sequence / Start Recording / Save Snapshot. Runs the action immediately when
+	// configured; otherwise opens the setup modal and resumes the action after a successful save.
+	function requireSessionThen(pendingAction) {
+		if (sessionReady()) {
+			pendingAction();
+			return true;
+		}
+		openSessionModal({
+			mode: "intercept",
+			pendingAction,
+			banner: SESSION_REQUIRED_BANNER,
+		});
+		return false;
+	}
+
+	const withSessionProvenance = (triggerEl, callback) => {
+		if (!requireSessionThen(() => triggerEl.click())) return;
+		callback(getSessionProvenance());
+	};
+
+	function renderSessionBar() {
+		if (!sessionBarEl) return;
+		const s = sessionReady() ? sessionState.active : null;
+		sessionBarEl.classList.add("is-visible");
+		sessionBarEl.classList.toggle("is-bench", !s);
+		sessionBarChips.hidden = !s;
+		sessionBarBench.hidden = !!s;
+		if (btnEditSession) {
+			btnEditSession.textContent = s ? "✏️ Edit Session" : "⚙ Configure Session";
+			btnEditSession.classList.toggle("is-bench-cta", !s);
+		}
+		if (!s) return;
+
+		const mk = (text, cls) => {
+			const el = document.createElement("span");
+			el.className = `session-chip ${cls || ""}`.trim();
+			el.textContent = text;
+			el.title = text;
+			return el;
+		};
+		const isV2 = s.hardware_version === "v2";
+		sessionBarChips.replaceChildren(
+			mk(isV2 ? "MPCS V2" : "MPCS V3", isV2 ? "session-chip--spec-v2" : "session-chip--spec-v3"),
+			mk(s.loco_type),
+			mk(`Aux: ${s.aux_converter}`),
+			mk(`DBR: ${s.dbr_type}`),
+			mk(`Unit: ${s.mpcs_serial_number}`, "session-chip--muted"),
+			mk(`Loco: ${s.loco_number}`, "session-chip--muted"),
+			mk(`Tester: ${s.tested_by} (${s.tester_id})`, "session-chip--muted"),
+		);
+	}
+
+	// Edit lock: disabled while a sequence is running/paused or manual telemetry is recording.
+	function updateSessionLockState() {
+		if (!btnEditSession) return;
+		const seqBusy = isSeqRunning || isSeqPaused;
+		const busy = seqBusy || isManualRecordingActive;
+		const reason = seqBusy
+			? "Cannot edit session while a sequence is running or paused."
+			: "Cannot edit session while manual telemetry recording is active.";
+		btnEditSession.disabled = busy;
+		btnEditSession.setAttribute("aria-disabled", String(busy));
+		btnEditSession.title = busy
+			? reason
+			: sessionReady()
+				? "Edit the active test session"
+				: "Configure a test session";
+		if (sessionLockNote) sessionLockNote.hidden = !busy;
+	}
+
+	function updateResetDefaultTooltip() {
+		const btn = document.getElementById("btn-reset-desired");
+		if (!btn) return;
+		const s = sessionReady() ? sessionState.active : null;
+		btn.title = s
+			? `Reset manual outputs to the ${s.hardware_version.toUpperCase()} / ${s.loco_type} / ${s.aux_converter} / ${s.dbr_type} default state (I-80..I-83 from active session)`
+			: "Bench mode: resets to the V3 WAG-5 default state. Configure a session for the exact profile.";
+	}
+
+	function applySessionUi() {
+		const spec = sessionReady() ? sessionState.active.hardware_version : null;
+		applySignalLabelVersion(spec || "v3");
+		renderSessionBar();
+		updateSessionLockState();
+		updateResetDefaultTooltip();
+	}
+
+	function showSessionHwNotice(message) {
+		if (!sessionHwNotice) return;
+		sessionHwNotice.textContent = message;
+		sessionHwNotice.hidden = false;
+		clearTimeout(sessionHwNoticeTimer);
+		sessionHwNoticeTimer = setTimeout(() => {
+			sessionHwNotice.hidden = true;
+		}, 15000);
+	}
+
+	// Non-blocking notice: never auto-flips live Modbus coils (plans §4.4).
+	function notifyHardwareProfileChange(prev, next) {
+		if (!prev || !next) return;
+		if (!HW_PROFILE_FIELDS.some((k) => prev[k] !== next[k])) return;
+		const connected =
+			!!statusText && String(statusText.textContent).startsWith("Connected");
+		if (!connected) return;
+		const bits = computeSessionDipBits(next);
+		const spec = next.hardware_version === "v2" ? "MPCS V2" : "MPCS V3";
+		showSessionHwNotice(
+			`Hardware profile updated to ${next.loco_type} / ${next.aux_converter} / ${next.dbr_type} (${spec}; I-80=${bits["I-80"]}, I-81=${bits["I-81"]}, I-82=${bits["I-82"]}, I-83=${bits["I-83"]}). Live outputs were NOT auto-flipped: click Reset to Default on the Manual Dashboard or run a sequence to apply the new I-80..I-83 bits.`,
+		);
+	}
+
+	function readLegacySessionPrefs() {
+		const prefs = {};
+		try {
+			const hw = localStorage.getItem("manual_dashboard_label_version");
+			if (hw === "v2" || hw === "v3") prefs.hardware_version = hw;
+			const loco = localStorage.getItem("sequence_loco_type");
+			if (["WAG-5", "WAG-7", "WAP-4", "WAM-4"].includes(loco)) prefs.loco_type = loco;
+			const aux = localStorage.getItem("sequence_loco_sel3");
+			if (aux === "ARNO" || aux === "SIV") prefs.aux_converter = aux;
+			const dbr = localStorage.getItem("sequence_loco_sel4");
+			if (dbr === "Roof-Mounted" || dbr === "Vertical") prefs.dbr_type = dbr;
+		} catch (e) {
+			console.warn("Failed to read legacy session preferences:", e);
+		}
+		return prefs;
+	}
+
+	function clearLegacySessionPrefs() {
+		try {
+			for (const key of LEGACY_SESSION_KEYS) localStorage.removeItem(key);
+		} catch (e) {
+			console.warn("Failed to clear legacy session preferences:", e);
+		}
+	}
+
+	async function applyPostRecordingEdit(recordingId, session) {
+		const metadata = {
+			mpcs_serial_number: session.mpcs_serial_number,
+			loco_number: session.loco_number,
+			tested_by: session.tested_by,
+			tester_id: session.tester_id,
+		};
+		try {
+			// IPC contract (plans §6.2): single { sessionId, metadata } payload.
+			const res = await window.api.updateRecordingMetadata({
+				sessionId: recordingId,
+				metadata,
+			});
+			if (!res || !res.success) {
+				window.showStatus(
+					`Recording metadata update failed: ${(res && res.error) || "Unknown error"}`,
+					true,
+				);
+				return;
+			}
+		} catch (err) {
+			window.showStatus(`Recording metadata update failed: ${err.message}`, true);
+			return;
+		}
+		if (currentExportSession && currentExportSession.id === recordingId) {
+			Object.assign(currentExportSession, metadata);
+			renderPostRecordingProvenance(currentExportSession);
+		}
+		window.showStatus("Recording provenance updated for export.");
+	}
+
+	async function commitSavedSession({ session, prevActive, pendingAction, postRecordingId }) {
+		sessionState.configured = true;
+		sessionState.benchOnly = false;
+		sessionState.active = session;
+		sessionState.lastSaved = session;
+		sessionLegacyPrefill = null;
+		clearLegacySessionPrefs();
+		closeSessionModal();
+		applySessionUi();
+		notifyHardwareProfileChange(prevActive, session);
+		if (postRecordingId) {
+			await applyPostRecordingEdit(postRecordingId, session);
+		}
+		if (typeof pendingAction === "function") {
+			pendingAction();
+		}
+	}
+
+	async function initSessionGate() {
+		let state = null;
+		try {
+			state = await window.api.getSessionConfig();
+		} catch (err) {
+			console.error("Failed to load session config:", err);
+		}
+		if (state) {
+			sessionState.configured = !!state.configured;
+			sessionState.benchOnly = !!state.benchOnly;
+			sessionState.active = state.active || null;
+			sessionState.lastSaved = state.lastSaved || null;
+			sessionState.isLocked = !!state.isLocked;
+			sessionState.lockReason = state.lockReason || null;
+		}
+		// One-time legacy localStorage prefill: only when the persisted MPCS spec is empty.
+		const persistedSpec = sessionState.lastSaved
+			? sessionState.lastSaved.hardware_version
+			: null;
+		sessionLegacyPrefill = persistedSpec ? null : readLegacySessionPrefs();
+
+		applySessionUi();
+		if (sessionReady()) {
+			modalSession.style.display = "none";
+		} else {
+			openSessionModal({ mode: "startup" });
+		}
+	}
+
+	// --- Session modal bindings ---
+	modalSession.addEventListener("click", (e) => {
+		if (e.target === modalSession && sessionModalMode !== "startup") {
+			closeSessionModal();
 		}
 	});
+
+	modalSession.addEventListener("keydown", (e) => {
+		if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type === "radio") {
+			e.preventDefault();
+			formSession.requestSubmit();
+			return;
+		}
+		if (e.key === "Tab") {
+			// Focus trap: keep Tab / Shift+Tab inside the open session modal.
+			const items = Array.from(modalSession.querySelectorAll("input, button")).filter(
+				(el) => !el.disabled && !el.closest("[hidden]"),
+			);
+			if (items.length === 0) return;
+			const first = items[0];
+			const last = items[items.length - 1];
+			if (e.shiftKey && document.activeElement === first) {
+				e.preventDefault();
+				last.focus();
+			} else if (!e.shiftKey && document.activeElement === last) {
+				e.preventDefault();
+				first.focus();
+			}
+		}
+	});
+
+	formSession.addEventListener("input", revalidateSessionForm);
+	formSession.addEventListener("change", () => {
+		syncSessionCardStates();
+		revalidateSessionForm();
+	});
+
+	formSession.addEventListener("submit", async (e) => {
+		e.preventDefault();
+		const pendingAction = sessionPendingAction;
+		const postRecordingId = sessionEditPostRecordingId;
+		const prevActive = sessionReady() ? sessionState.active : null;
+
+		const payload = readSessionForm();
+		const errors = validateSessionForm(payload);
+		if (Object.keys(errors).length > 0) {
+			applySessionErrors(errors);
+			sessionHint.textContent = "Please complete the highlighted fields";
+			focusFirstSessionError(errors);
+			return;
+		}
+		applySessionErrors({});
+		sessionHint.textContent = "";
+
+		btnSessionSubmit.disabled = true;
+		let res;
+		try {
+			res = await window.api.saveSessionConfig(payload);
+		} catch (err) {
+			res = { success: false, error: err.message };
+		} finally {
+			btnSessionSubmit.disabled = false;
+		}
+
+		if (!res || !res.success) {
+			if (res && res.fieldErrors) {
+				applySessionErrors(res.fieldErrors);
+				focusFirstSessionError(res.fieldErrors);
+			}
+			sessionHint.textContent = (res && res.error) || "Failed to save session.";
+			return;
+		}
+		await commitSavedSession({
+			session: res.session,
+			prevActive,
+			pendingAction,
+			postRecordingId,
+		});
+	});
+
+	btnSessionCancel.addEventListener("click", () => closeSessionModal());
+
+	btnSessionBench.addEventListener("click", async () => {
+		const res = await window.api.enterBenchMode();
+		if (!res || !res.success) {
+			sessionHint.textContent = (res && res.error) || "Unable to enter bench mode.";
+			return;
+		}
+		sessionState.configured = false;
+		sessionState.benchOnly = true;
+		sessionState.active = null;
+		closeSessionModal();
+		applySessionUi();
+	});
+
+	btnSessionNewUnit.addEventListener("click", () => {
+		document.getElementById("session-mpcs-serial").value = "";
+		document.getElementById("session-loco-number").value = "";
+		revalidateSessionForm();
+		document.getElementById("session-mpcs-serial").focus();
+	});
+
+	if (btnEditSession) {
+		btnEditSession.addEventListener("click", () => {
+			if (btnEditSession.disabled) return;
+			if (sessionReady()) {
+				openSessionModal({ mode: "edit" });
+			} else {
+				openSessionModal({
+					mode: "intercept",
+					banner: "Configure a test session to enable Reports & Sequences.",
+				});
+			}
+		});
+	}
+
+	if (window.api && window.api.onSessionUpdated) {
+		window.api.onSessionUpdated((payload) => {
+			if (!payload) return;
+			sessionState.configured = !!payload.configured;
+			sessionState.benchOnly = !!payload.benchOnly;
+			sessionState.active = payload.active || null;
+			sessionState.isLocked = !!payload.isLocked;
+			sessionState.lockReason = payload.lockReason || null;
+			applySessionUi();
+		});
+	}
 
 	// --- 1 Hz Recording Session Controls ---
 	const btnStartRecord = document.getElementById("btn-start-record");
@@ -1132,12 +1710,34 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const btnCloseExportModal = document.getElementById("btn-close-export-modal");
 
 	let currentExportSession = null;
+	const postRecSpec = document.getElementById("post-rec-spec");
+	const postRecProfile = document.getElementById("post-rec-profile");
+
+	// Post-recording provenance uses the active session profile (recordings are taken under it).
+	function renderPostRecordingProvenance(session) {
+		const s = sessionState.active || {};
+		postRecMpcs.textContent = session.mpcs_serial_number || "N/A";
+		postRecLoco.textContent = session.loco_number || "N/A";
+		postRecTester.textContent = `${session.tested_by || "N/A"} (${session.tester_id || "N/A"})`;
+		if (postRecSpec) {
+			postRecSpec.textContent = s.hardware_version
+				? s.hardware_version.toUpperCase().replace("V", "MPCS V")
+				: "N/A";
+		}
+		if (postRecProfile) {
+			postRecProfile.textContent = s.loco_type
+				? `${s.loco_type} • ${s.aux_converter} • ${s.dbr_type}`
+				: "N/A";
+		}
+	}
 
 	if (btnStartRecord) {
 		btnStartRecord.addEventListener("click", () => {
-			openMetadataModal(async (metadata) => {
-				const res = await window.api.startRecordingSession(metadata);
+			requireSessionThen(async () => {
+				const res = await window.api.startRecordingSession();
 				if (res && res.success) {
+					isManualRecordingActive = true;
+					updateSessionLockState();
 					btnStartRecord.style.display = "none";
 					btnStopRecord.style.display = "inline-block";
 					recordingBanner.style.display = "inline-flex";
@@ -1177,6 +1777,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 				btnStopRecord.style.display = "none";
 				recordingBanner.style.display = "none";
 				btnStartRecord.style.display = "inline-block";
+				isManualRecordingActive = false;
+				updateSessionLockState();
 
 				currentExportSession = res.session;
 				const sampleCount =
@@ -1188,9 +1790,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					: `${sampleCount}s`;
 
 				postRecSummaryText.textContent = `${sampleCount} samples recorded (${duration})`;
-				postRecMpcs.textContent = res.session.mpcs_serial_number || "N/A";
-				postRecLoco.textContent = res.session.loco_number || "N/A";
-				postRecTester.textContent = `${res.session.tested_by || "N/A"} (${res.session.tester_id || "N/A"})`;
+				renderPostRecordingProvenance(res.session);
 				postRecSamples.textContent = `${sampleCount} samples @ 1 Hz`;
 
 				modalPostRec.style.display = "flex";
@@ -1203,6 +1803,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 					true,
 				);
 			}
+		});
+	}
+
+	const btnPostRecEditSession = document.getElementById("btn-post-rec-edit-session");
+	if (btnPostRecEditSession) {
+		btnPostRecEditSession.addEventListener("click", () => {
+			if (!currentExportSession || !sessionReady()) return;
+			openSessionModal({
+				mode: "edit",
+				postRecordingId: currentExportSession.id,
+			});
 		});
 	}
 
@@ -1250,7 +1861,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const btnSaveExcel = document.getElementById("btn-save-excel");
 	if (btnSaveExcel) {
 		btnSaveExcel.addEventListener("click", () => {
-			openMetadataModal(async (metadata) => {
+			requireSessionThen(async () => {
+				const metadata = getSessionProvenance();
 				const devices = await window.api.getDevices();
 				const snapshot = window.DashboardExporter.extractManualDashboardData(
 					document,
@@ -1293,19 +1905,21 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (btnResetDesired) {
 		btnResetDesired.addEventListener("click", async () => {
 			const activeVersion = getActiveManualHardwareVersion();
-			if (!activeVersion) {
-				window.showStatus(
-					"Select V2 or V3 hardware version before resetting to default.",
-					true,
-				);
-				return;
-			}
+			const s = sessionReady() ? sessionState.active : null;
+			const profileText = s
+				? `${s.hardware_version.toUpperCase()} • ${s.loco_type} • ${s.aux_converter} • ${s.dbr_type}`
+				: "V3 • WAG-5 • ARNO • Roof-Mounted (bench default — no session configured)";
 			if (
 				confirm(
-					`Reset Manual Dashboard to ${activeVersion.toUpperCase()} default state?`,
+					`Reset Manual Dashboard to the active profile default state?\n\n${profileText}`,
 				)
 			) {
-				const res = await window.api.resetManualDefaults(activeVersion);
+				const res = await window.api.resetManualDefaults({
+					hardwareVersion: activeVersion,
+					locoType: s ? s.loco_type : undefined,
+					auxConverter: s ? s.aux_converter : undefined,
+					dbrType: s ? s.dbr_type : undefined,
+				});
 				if (!res || !res.success) {
 					window.showStatus(
 						`Reset to Default failed: ${res?.error || "Unknown error"}`,
@@ -1376,31 +1990,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 	// --- Manual Dashboard V2 / V3 Signal Label Version Toggle ---
 	function applySignalLabelVersion(version) {
 		const activeVersion = String(version).toLowerCase() === "v2" ? "v2" : "v3";
-		try {
-			localStorage.setItem("manual_dashboard_label_version", activeVersion);
-		} catch (e) {
-			console.warn(
-				"Failed to save manual_dashboard_label_version to localStorage:",
-				e,
-			);
-		}
-
-		const btnV2 = document.getElementById("btn-label-v2");
-		const btnV3 = document.getElementById("btn-label-v3");
-		if (btnV2 && btnV3) {
-			if (activeVersion === "v2") {
-				btnV2.classList.add("active");
-				btnV3.classList.remove("active");
-			} else {
-				btnV3.classList.add("active");
-				btnV2.classList.remove("active");
-			}
-		}
-
-		const seqHwEl = document.getElementById("seq-hw-version");
-		if (seqHwEl && seqHwEl.value !== activeVersion) {
-			seqHwEl.value = activeVersion;
-		}
 
 		const resolver =
 			window.resolveSignalLabel ||
@@ -1425,26 +2014,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	window.applySignalLabelVersion = applySignalLabelVersion;
 
-	const btnLabelV2 = document.getElementById("btn-label-v2");
-	if (btnLabelV2) {
-		btnLabelV2.addEventListener("click", () => {
-			applySignalLabelVersion("v2");
-		});
-	}
-
-	const btnLabelV3 = document.getElementById("btn-label-v3");
-	if (btnLabelV3) {
-		btnLabelV3.addEventListener("click", () => {
-			applySignalLabelVersion("v3");
-		});
-	}
-
 	// --- Action Sequence Dashboard Controller ---
 	const seqSelect = document.getElementById("seq-select");
-	const seqHwVersion = document.getElementById("seq-hw-version");
-	const seqLocoType = document.getElementById("seq-loco-type");
-	const seqLocoSel3 = document.getElementById("seq-loco-sel3");
-	const seqLocoSel4 = document.getElementById("seq-loco-sel4");
 	const btnImportCustomSeq = document.getElementById("btn-import-custom-seq");
 	const btnStartSeq = document.getElementById("btn-start-seq");
 	const btnPauseResumeSeq = document.getElementById("btn-pause-resume-seq");
@@ -1695,129 +2266,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 		seqSelect.addEventListener("change", onSequenceSelectionChanged);
 	}
 
-	if (seqHwVersion) {
-		seqHwVersion.addEventListener("change", () => {
-			const chosen = seqHwVersion.value;
-			if (chosen === "v2" || chosen === "v3") {
-				applySignalLabelVersion(chosen);
-			}
-		});
-	}
-
-	const SUPPORTED_LOCO_TYPES = new Set(["WAG-5", "WAG-7", "WAP-4", "WAM-4"]);
-	const SUPPORTED_AUX_CONVERTERS = new Set(["ARNO", "SIV"]);
-	const SUPPORTED_DBR_TYPES = new Set(["Roof-Mounted", "Vertical"]);
-
-	if (seqLocoType) {
-		try {
-			const savedLoco = localStorage.getItem("sequence_loco_type");
-			if (savedLoco && SUPPORTED_LOCO_TYPES.has(savedLoco)) {
-				seqLocoType.value = savedLoco;
-			}
-		} catch (e) {
-			console.warn(
-				"Failed to restore sequence_loco_type from localStorage:",
-				e,
-			);
-		}
-		seqLocoType.addEventListener("change", () => {
-			const chosenLoco = seqLocoType.value;
-			if (SUPPORTED_LOCO_TYPES.has(chosenLoco)) {
-				try {
-					localStorage.setItem("sequence_loco_type", chosenLoco);
-				} catch (e) {
-					console.warn("Failed to save sequence_loco_type to localStorage:", e);
-				}
-			}
-		});
-	}
-
-	if (seqLocoSel3) {
-		try {
-			const savedAux = localStorage.getItem("sequence_loco_sel3");
-			if (savedAux && SUPPORTED_AUX_CONVERTERS.has(savedAux)) {
-				seqLocoSel3.value = savedAux;
-			}
-		} catch (e) {
-			console.warn(
-				"Failed to restore sequence_loco_sel3 from localStorage:",
-				e,
-			);
-		}
-		seqLocoSel3.addEventListener("change", () => {
-			const chosenAux = seqLocoSel3.value;
-			if (SUPPORTED_AUX_CONVERTERS.has(chosenAux)) {
-				try {
-					localStorage.setItem("sequence_loco_sel3", chosenAux);
-				} catch (e) {
-					console.warn("Failed to save sequence_loco_sel3 to localStorage:", e);
-				}
-			}
-		});
-	}
-
-	if (seqLocoSel4) {
-		try {
-			const savedDbr = localStorage.getItem("sequence_loco_sel4");
-			if (savedDbr && SUPPORTED_DBR_TYPES.has(savedDbr)) {
-				seqLocoSel4.value = savedDbr;
-			}
-		} catch (e) {
-			console.warn(
-				"Failed to restore sequence_loco_sel4 from localStorage:",
-				e,
-			);
-		}
-		seqLocoSel4.addEventListener("change", () => {
-			const chosenDbr = seqLocoSel4.value;
-			if (SUPPORTED_DBR_TYPES.has(chosenDbr)) {
-				try {
-					localStorage.setItem("sequence_loco_sel4", chosenDbr);
-				} catch (e) {
-					console.warn("Failed to save sequence_loco_sel4 to localStorage:", e);
-				}
-			}
-		});
-	}
-
-	const getSelectedLocoType = () => {
-		if (seqLocoType && SUPPORTED_LOCO_TYPES.has(seqLocoType.value)) {
-			return seqLocoType.value;
-		}
-		return "WAG-5";
+	// Sequence hardware profile is session-driven (plans §5.1); no per-toolbar selects remain.
+	const getSelectedLocoSelection = () => {
+		const s = sessionReady() ? sessionState.active : null;
+		return {
+			locoType: s ? s.loco_type : SESSION_DEFAULTS.loco_type,
+			auxConverter: s ? s.aux_converter : SESSION_DEFAULTS.aux_converter,
+			dbrType: s ? s.dbr_type : SESSION_DEFAULTS.dbr_type,
+		};
 	};
 
-	const getSelectedAuxConverter = () => {
-		if (seqLocoSel3 && SUPPORTED_AUX_CONVERTERS.has(seqLocoSel3.value)) {
-			return seqLocoSel3.value;
-		}
-		return "ARNO";
-	};
-
-	const getSelectedDbrType = () => {
-		if (seqLocoSel4 && SUPPORTED_DBR_TYPES.has(seqLocoSel4.value)) {
-			return seqLocoSel4.value;
-		}
-		return "Roof-Mounted";
-	};
-
-	const getSelectedLocoSelection = () => ({
-		locoType: getSelectedLocoType(),
-		auxConverter: getSelectedAuxConverter(),
-		dbrType: getSelectedDbrType(),
-	});
-
-	const getSelectedHardwareVersion = () => {
-		if (
-			seqHwVersion &&
-			(seqHwVersion.value === "v2" || seqHwVersion.value === "v3")
-		) {
-			return seqHwVersion.value;
-		}
-		if (btnLabelV2 && btnLabelV2.classList.contains("active")) return "v2";
-		if (btnLabelV3 && btnLabelV3.classList.contains("active")) return "v3";
-		return null;
-	};
+	const getSelectedHardwareVersion = () =>
+		sessionReady() ? sessionState.active.hardware_version : null;
 
 	if (btnImportCustomSeq) {
 		btnImportCustomSeq.addEventListener("click", async () => {
@@ -1861,16 +2321,26 @@ document.addEventListener("DOMContentLoaded", async () => {
 	}
 
 	if (btnStartSeq) {
-		btnStartSeq.addEventListener("click", async () => {
+		btnStartSeq.addEventListener("click", () => {
+			if (!seqSelect || !seqSelect.value) {
+				window.showStatus("Please select a test recipe to run.", true);
+				return;
+			}
+			// Gate: session setup is required before running sequences (plans §3.5).
+			requireSessionThen(() => runSelectedSequence());
+		});
+	}
+
+	async function runSelectedSequence() {
+		{
 			const seqId = seqSelect ? seqSelect.value : null;
 			if (!seqId) {
-				alert("Please select a sequence to run.");
 				return;
 			}
 			const hardwareVersion = getSelectedHardwareVersion();
 			if (!hardwareVersion) {
-				alert(
-					"Please select MPCS Hardware Spec (V2 or V3) before running a sequence.",
+				window.showStatus(
+					"MPCS session is not configured. Start a test session first.",
 				);
 				return;
 			}
@@ -1881,6 +2351,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			isSeqRunning = true;
 			isSeqPaused = false;
 			setPauseButtonState("running");
+			updateSessionLockState();
 			hidePauseBanner();
 
 			btnStartSeq.style.display = "none";
@@ -1918,6 +2389,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					isSeqRunning = false;
 					isSeqPaused = false;
 					setPauseButtonState("idle");
+					updateSessionLockState();
 					hidePauseBanner();
 					btnStartSeq.style.display = "inline-flex";
 					if (btnImportCustomSeq) btnImportCustomSeq.disabled = false;
@@ -1936,7 +2408,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				if (btnStopSeq) btnStopSeq.style.display = "none";
 				if (seqActiveBadge) seqActiveBadge.style.display = "none";
 			}
-		});
+		}
 	}
 
 	if (btnPauseResumeSeq) {
@@ -2018,6 +2490,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					(data && data.message) ||
 					"Paused for inspection. Click Resume to continue.";
 				setPauseButtonState("paused");
+				updateSessionLockState();
 				showPauseBanner(msg);
 				if (btnStopSeq) {
 					btnStopSeq.style.display = "inline-flex";
@@ -2032,6 +2505,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				}
 			} else {
 				isSeqPaused = false;
+				updateSessionLockState();
 				hidePauseBanner();
 				if (isSeqRunning) {
 					setPauseButtonState("running");
@@ -2053,6 +2527,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			isSeqPaused = true;
 			const msg = (data && data.message) || "Paused for inspection";
 			setPauseButtonState("paused");
+			updateSessionLockState();
 			showPauseBanner(msg);
 			if (btnStopSeq) {
 				btnStopSeq.style.display = "inline-flex";
@@ -2072,6 +2547,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (window.api && window.api.onSequenceResumed) {
 		window.api.onSequenceResumed((data) => {
 			isSeqPaused = false;
+			updateSessionLockState();
 			if (isSeqRunning) {
 				setPauseButtonState("running");
 			}
@@ -2154,6 +2630,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			isSeqRunning = false;
 			isSeqPaused = false;
 			setPauseButtonState("idle");
+			updateSessionLockState();
 			hidePauseBanner();
 			if (btnStartSeq) btnStartSeq.style.display = "inline-flex";
 			if (btnImportCustomSeq) btnImportCustomSeq.disabled = false;
@@ -2946,15 +3423,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 		});
 	};
 
-	// Init Dashboard
-	let initialLabelVersion = "v3";
-	try {
-		initialLabelVersion =
-			localStorage.getItem("manual_dashboard_label_version") || "v3";
-	} catch (e) {
-		initialLabelVersion = "v3";
-	}
-	applySignalLabelVersion(initialLabelVersion);
+	// Init Dashboard: session gate drives V2/V3 labels (plans §3.3, §6.1)
+	applySignalLabelVersion(
+		sessionReady() ? sessionState.active.hardware_version : "v3",
+	);
+	initSessionGate();
 
 	loadMappedSignalsForCal();
 	document.getElementById("tab-manual-v2").click();

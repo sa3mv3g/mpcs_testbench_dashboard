@@ -25,6 +25,17 @@ contextBridge.exposeInMainWorld("api", {
 	getTestMetadata: () => ipcRenderer.invoke("db:getTestMetadata"),
 	saveTestMetadata: (metadata) =>
 		ipcRenderer.invoke("db:saveTestMetadata", metadata),
+
+	// Startup Session API (plans/startup-session-setup-ux.md)
+	getSessionConfig: () => ipcRenderer.invoke("session:get"),
+	saveSessionConfig: (config) => ipcRenderer.invoke("session:save", config),
+	enterBenchMode: () => ipcRenderer.invoke("session:enter-bench-mode"),
+	onSessionUpdated: (callback) => {
+		ipcRenderer.removeAllListeners("session:updated");
+		ipcRenderer.on("session:updated", (event, data) => callback(data));
+	},
+	updateRecordingMetadata: (params) =>
+		ipcRenderer.invoke("recording:update-metadata", params),
 	startRecordingSession: (metadata) =>
 		ipcRenderer.invoke("recording:start", metadata),
 	stopRecordingSession: () => ipcRenderer.invoke("recording:stop"),

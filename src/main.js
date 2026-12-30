@@ -127,6 +127,27 @@ let latestIndicatorState = {}; // Real-time cache for 1 Hz recording snapshots
 let activeRecordingSession = null; // Holds active 1 Hz recording session state
 let isShuttingDown = false; // Guards shutdown sequences
 
+// Startup session runtime state (see plans/startup-session-setup-ux.md)
+const SESSION_MODES = {
+	UNCONFIGURED: "unconfigured",
+	CONFIGURED: "configured",
+	BENCH: "bench-mode",
+};
+let sessionMode = SESSION_MODES.UNCONFIGURED;
+let activeSession = null; // Confirmed SessionConfig (only when sessionMode === CONFIGURED)
+// Deterministic in-memory session for E2E specs (MPCS_TEST_AUTO_SESSION=1). Never persisted.
+const AUTO_SESSION_SEED = {
+	hardware_version: "v3",
+	loco_type: "WAG-5",
+	aux_converter: "ARNO",
+	dbr_type: "Roof-Mounted",
+	mpcs_serial_number: "TEST-MPCS-001",
+	loco_number: "TEST-LOCO-001",
+	tested_by: "E2E Operator",
+	tester_id: "E2E-01",
+	updated_at: null,
+};
+
 // Sequence Engine Initialization
 const sequenceRegistry = new SequenceRegistry(
 	path.join(__dirname, "sequences"),
@@ -653,10 +674,19 @@ modbusManager.on("statusChanged", (statuses) => {
 	}
 });
 
+// Test-only isolation: when MPCS_TEST_USER_DATA is set, redirect userData to that
+// directory (must be called before app ready) and skip seed-DB copying so E2E specs
+// start from a deterministic, empty session state. Never set in production.
+const TEST_USER_DATA_DIR = process.env.MPCS_TEST_USER_DATA || null;
+if (TEST_USER_DATA_DIR) {
+	fs.mkdirSync(TEST_USER_DATA_DIR, { recursive: true });
+	app.setPath("userData", TEST_USER_DATA_DIR);
+}
+
 app.whenReady().then(async () => {
 	const dbPath = path.join(app.getPath("userData"), "database.sqlite");
-	// Copy seed database on fresh install
-	if (!fs.existsSync(dbPath)) {
+	// Copy seed database on fresh install (skipped for isolated test userData)
+	if (!TEST_USER_DATA_DIR && !fs.existsSync(dbPath)) {
 		const seedDbPath = app.isPackaged
 			? path.join(process.resourcesPath, "assets", "seed.db")
 			: path.join(__dirname, "..", "assets", "seed.db");
@@ -677,6 +707,12 @@ app.whenReady().then(async () => {
 		await db.initDatabase(dbPath);
 	} catch (error) {
 		log.error("Database initialization failed", error);
+	}
+
+	if (process.env.MPCS_TEST_AUTO_SESSION === "1") {
+		activeSession = { ...AUTO_SESSION_SEED };
+		sessionMode = SESSION_MODES.CONFIGURED;
+		log.info("[Session] MPCS_TEST_AUTO_SESSION=1 — seeded in-memory test session");
 	}
 
 	// Initialize the setpoints from the database
@@ -1362,16 +1398,132 @@ ipcMain.handle("db:resetAllDesiredStates", async (event) => {
 	return res;
 });
 
-ipcMain.handle("db:resetManualDefaults", async (event, hardwareVersion) => {
-	let version;
+// --- Session runtime helpers ---
+function getSessionLockState() {
+	const runnerState = sequenceRunner.state;
+	if (
+		runnerState === "RUNNING" ||
+		runnerState === "PAUSED" ||
+		sequenceRunner.isPaused
+	) {
+		return {
+			locked: true,
+			lockReason: "Cannot edit session while a sequence is running or paused.",
+		};
+	}
+	if (activeRecordingSession) {
+		return {
+			locked: true,
+			lockReason:
+				"Cannot edit session while manual telemetry recording is active.",
+		};
+	}
+	return { locked: false, lockReason: null };
+}
+
+async function buildSessionPayload(includeLastSaved) {
+	const lock = getSessionLockState();
+	const payload = {
+		configured: sessionMode === SESSION_MODES.CONFIGURED,
+		benchOnly: sessionMode === SESSION_MODES.BENCH,
+		active: sessionMode === SESSION_MODES.CONFIGURED ? activeSession : null,
+		isLocked: lock.locked,
+		lockReason: lock.lockReason,
+	};
+	if (includeLastSaved) {
+		try {
+			payload.lastSaved = await db.getSessionConfig();
+		} catch (e) {
+			log.warn("[Session] Failed to read last saved session", e);
+			payload.lastSaved = null;
+		}
+	}
+	return payload;
+}
+
+async function broadcastSessionUpdate() {
+	const payload = await buildSessionPayload(false);
+	if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+		mainWindow.webContents.send("session:updated", payload);
+	}
+	return payload;
+}
+
+function getActiveProvenance() {
+	if (!activeSession) return null;
+	return {
+		mpcs_serial_number: activeSession.mpcs_serial_number || "",
+		loco_number: activeSession.loco_number || "",
+		tested_by: activeSession.tested_by || "",
+		tester_id: activeSession.tester_id || "",
+	};
+}
+
+/** Persists provenance (db sync) and mirrors it into the in-memory confirmed session. */
+async function syncProvenance(meta) {
+	const m = meta || {};
+	const res = await db.saveTestMetadata(m);
+	if (activeSession) {
+		const pick = (k) => (m[k] ? String(m[k]).trim() : "");
+		activeSession = {
+			...activeSession,
+			mpcs_serial_number: pick("mpcs_serial_number"),
+			loco_number: pick("loco_number"),
+			tested_by: pick("tested_by"),
+			tester_id: pick("tester_id"),
+		};
+	}
+	return res;
+}
+
+/** Provenance used by Excel exports when the caller did not pass metadata. */
+async function resolveProvenanceFallback() {
+	if (activeSession) return getActiveProvenance();
 	try {
-		version = assertHardwareVersion(hardwareVersion);
+		return await db.getTestMetadata();
+	} catch (e) {
+		return {};
+	}
+}
+
+ipcMain.handle("db:resetManualDefaults", async (event, override) => {
+	// Accepts a legacy hardwareVersion string or { hardwareVersion, locoType, auxConverter, dbrType }.
+	// Unspecified fields come from the active session (or last saved session in bench mode).
+	const opt =
+		typeof override === "string"
+			? { hardwareVersion: override }
+			: override && typeof override === "object"
+				? override
+				: {};
+	let base = activeSession;
+	if (!base) {
+		try {
+			base = await db.getSessionConfig();
+		} catch (e) {
+			base = null;
+		}
+	}
+	base = base || {};
+
+	let version;
+	let highSignals;
+	let highGuiIds;
+	try {
+		version = assertHardwareVersion(
+			opt.hardwareVersion !== undefined
+				? opt.hardwareVersion
+				: base.hardware_version,
+		);
+		const locoOption = {
+			loco_type: opt.locoType ?? base.loco_type,
+			aux_converter: opt.auxConverter ?? base.aux_converter,
+			dbr_type: opt.dbrType ?? base.dbr_type,
+		};
+		highSignals = getManualDefaultHighSignals(version, locoOption);
+		highGuiIds = getManualDefaultHighGuiIds(version, locoOption);
 	} catch (err) {
 		return { success: false, error: err.message };
 	}
-
-	const highSignals = getManualDefaultHighSignals(version);
-	const highGuiIds = getManualDefaultHighGuiIds(version);
 	const overrides = {};
 	for (const guiId of highGuiIds) {
 		overrides[guiId] = 1;
@@ -1561,27 +1713,72 @@ ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 		};
 	}
 
+	// Session is the default source. An explicit runOptions.hardwareVersion (IPC contract
+	// tests) bypasses the confirmed-session requirement but is still strictly validated.
+	const hasExplicitHardware =
+		runOptions.hardwareVersion !== undefined &&
+		runOptions.hardwareVersion !== null &&
+		runOptions.hardwareVersion !== "";
+	const session = activeSession;
+	if (!session && !hasExplicitHardware) {
+		log.warn("[IPC] sequence:start — no confirmed session configured");
+		return {
+			success: false,
+			code: "SESSION_REQUIRED",
+			error: "Session setup is required before running tests.",
+		};
+	}
+
 	let hardwareVersion;
 	try {
-		hardwareVersion = assertHardwareVersion(runOptions.hardwareVersion);
+		hardwareVersion = assertHardwareVersion(
+			hasExplicitHardware ? runOptions.hardwareVersion : session.hardware_version,
+		);
 	} catch (verErr) {
 		log.error(`[IPC] sequence:start — ${verErr.message}`);
 		return { success: false, error: verErr.message };
 	}
 
+	const hasLocoOverride =
+		runOptions.locoSelection !== undefined ||
+		runOptions.locoType !== undefined ||
+		runOptions.auxConverter !== undefined ||
+		runOptions.dbrType !== undefined ||
+		runOptions.locoSel3 !== undefined ||
+		runOptions.locoSel4 !== undefined;
+	const locoInput =
+		hasLocoOverride || !session
+			? extractLocoSelectionInput(runOptions)
+			: {
+					locoType: session.loco_type,
+					auxConverter: session.aux_converter,
+					dbrType: session.dbr_type,
+				};
+
 	let locoSelection;
 	try {
-		locoSelection = resolveLocoSelection(extractLocoSelectionInput(runOptions));
+		locoSelection = resolveLocoSelection(locoInput);
 	} catch (locoErr) {
 		log.error(`[IPC] sequence:start — ${locoErr.message}`);
 		return { success: false, error: locoErr.message };
 	}
 
-	let metadata = {};
-	try {
-		metadata = await db.getTestMetadata();
-	} catch (e) {
-		log.warn("[IPC] sequence:start — failed to read test metadata from DB", e);
+	const hasExplicitMetadata =
+		runOptions.metadata &&
+		typeof runOptions.metadata === "object" &&
+		Object.keys(runOptions.metadata).length > 0;
+	let metadata;
+	if (hasExplicitMetadata) {
+		metadata = { ...runOptions.metadata };
+	} else if (session) {
+		metadata = getActiveProvenance();
+	} else {
+		try {
+			metadata = await db.getTestMetadata();
+		} catch (e) {
+			log.warn("[IPC] sequence:start — failed to read test metadata from DB", e);
+			metadata = {};
+		}
 	}
 
 	try {
@@ -2132,8 +2329,69 @@ ipcMain.handle("db:getTestMetadata", async () => {
 });
 
 ipcMain.handle("db:saveTestMetadata", async (event, metadata) => {
-	return await db.saveTestMetadata(metadata);
+	return await syncProvenance(metadata);
 });
+
+// --- Startup Session IPC (see plans/startup-session-setup-ux.md) ---
+ipcMain.handle("session:get", async () => {
+	return await buildSessionPayload(true);
+});
+
+ipcMain.handle("session:save", async (event, payload) => {
+	const lock = getSessionLockState();
+	if (lock.locked) {
+		return { success: false, code: "SESSION_LOCKED", error: lock.lockReason };
+	}
+	const res = await db.saveSessionConfig(payload);
+	if (!res || !res.success) {
+		return {
+			...(res || {}),
+			success: false,
+			code: (res && res.code) || "SAVE_FAILED",
+			error: (res && res.error) || "Failed to save session",
+		};
+	}
+	activeSession = res.session;
+	sessionMode = SESSION_MODES.CONFIGURED;
+	log.info("[Session] Session configured and persisted");
+	await broadcastSessionUpdate();
+	return { success: true, session: res.session };
+});
+
+ipcMain.handle("session:enter-bench-mode", async () => {
+	const lock = getSessionLockState();
+	if (lock.locked) {
+		return { success: false, code: "SESSION_LOCKED", error: lock.lockReason };
+	}
+	sessionMode = SESSION_MODES.BENCH;
+	activeSession = null;
+	log.info("[Session] Entered bench/calibration mode (no confirmed session)");
+	await broadcastSessionUpdate();
+	return { success: true, benchOnly: true };
+});
+
+ipcMain.handle(
+	"recording:update-metadata",
+	async (event, { sessionId, metadata } = {}) => {
+		const m = metadata || {};
+		const required = [
+			"mpcs_serial_number",
+			"loco_number",
+			"tested_by",
+			"tester_id",
+		];
+		for (const key of required) {
+			if (typeof m[key] !== "string" || !m[key].trim()) {
+				return {
+					success: false,
+					code: "VALIDATION_ERROR",
+					error: `${key} is required.`,
+				};
+			}
+		}
+		return await db.updateRecordingSessionMetadata(sessionId, m);
+	},
+);
 
 // --- Manual 1 Hz Recording Session IPC ---
 ipcMain.handle("recording:start", async (event, metadata) => {
@@ -2143,7 +2401,19 @@ ipcMain.handle("recording:start", async (event, metadata) => {
 		activeRecordingSession = null;
 	}
 
-	await db.saveTestMetadata(metadata);
+	const hasExplicitRecordingMeta =
+		metadata && typeof metadata === "object" && Object.keys(metadata).length > 0;
+	if (hasExplicitRecordingMeta) {
+		await syncProvenance(metadata);
+	} else if (activeSession) {
+		metadata = getActiveProvenance();
+	} else {
+		return {
+			success: false,
+			code: "SESSION_REQUIRED",
+			error: "Session setup is required before starting a recording.",
+		};
+	}
 	const res = await db.createRecordingSession(metadata);
 	if (!res || !res.success) {
 		return {
@@ -2249,7 +2519,11 @@ async function handleSaveExcel(payload = {}) {
 					}
 				: snapshot && snapshot.metadata
 					? snapshot.metadata
-					: {});
+					: await resolveProvenanceFallback());
+
+		if (metadata && typeof metadata === "object") {
+			await syncProvenance(metadata);
+		}
 
 		const now = new Date();
 		const timestamp =

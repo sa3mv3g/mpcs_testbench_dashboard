@@ -80,6 +80,19 @@ function initDatabase(dbPath) {
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 )`);
 
+				db.run(`CREATE TABLE IF NOT EXISTS test_session_config (
+				                id INTEGER PRIMARY KEY CHECK (id = 1),
+				                hardware_version TEXT CHECK (hardware_version IN ('v2', 'v3') OR hardware_version IS NULL),
+				                loco_type TEXT NOT NULL DEFAULT 'WAG-5' CHECK (loco_type IN ('WAG-5', 'WAG-7', 'WAP-4', 'WAM-4')),
+				                aux_converter TEXT NOT NULL DEFAULT 'ARNO' CHECK (aux_converter IN ('ARNO', 'SIV')),
+				                dbr_type TEXT NOT NULL DEFAULT 'Roof-Mounted' CHECK (dbr_type IN ('Roof-Mounted', 'Vertical')),
+				                mpcs_serial_number TEXT NOT NULL DEFAULT '',
+				                loco_number TEXT NOT NULL DEFAULT '',
+				                tested_by TEXT NOT NULL DEFAULT '',
+				                tester_id TEXT NOT NULL DEFAULT '',
+				                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+				            )`);
+
 				db.run(`CREATE TABLE IF NOT EXISTS manual_recording_sessions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     mpcs_serial_number TEXT,
@@ -120,7 +133,9 @@ function initDatabase(dbPath) {
                 )`,
 					(err) => {
 						if (err) log.error("Error creating tables", err);
-						resolve();
+						// Runs after test_session_config creation (serialized), so the
+						// one-time legacy migration can safely read/write that table.
+						migrateLegacyTestMetadata().then(() => resolve());
 					},
 				);
 			});
@@ -639,33 +654,265 @@ function resetAllDesiredStates(overrides = {}) {
 	});
 }
 
-// --- Manual Test Metadata Operations ---
-function getTestMetadata() {
+// --- Test Session Config (singleton, Single Source of Truth) ---
+const SESSION_HARDWARE_VERSIONS = ["v2", "v3"];
+const SESSION_LOCO_TYPES = ["WAG-5", "WAG-7", "WAP-4", "WAM-4"];
+const SESSION_AUX_CONVERTERS = ["ARNO", "SIV"];
+const SESSION_DBR_TYPES = ["Roof-Mounted", "Vertical"];
+const SESSION_DEFAULTS = {
+	loco_type: "WAG-5",
+	aux_converter: "ARNO",
+	dbr_type: "Roof-Mounted",
+};
+const SESSION_TEXT_FIELDS = {
+	mpcs_serial_number: { label: "MPCS Serial Number", max: 80 },
+	loco_number: { label: "LOCO Number", max: 80 },
+	tested_by: { label: "Tested By", max: 80 },
+	tester_id: { label: "Tester ID", max: 40 },
+};
+
+function pickEnum(raw, allowed) {
+	if (typeof raw !== "string") return null;
+	const trimmed = raw.trim();
+	return allowed.includes(trimmed) ? trimmed : null;
+}
+
+/**
+ * Validates the 8 session-constant fields.
+ * @returns {{ valid: boolean, fieldErrors: Record<string,string>, value: Object }}
+ */
+function validateSessionConfig(payload) {
+	const src = payload && typeof payload === "object" ? payload : {};
+	const fieldErrors = {};
+	const value = {};
+
+	const hw =
+		typeof src.hardware_version === "string"
+			? src.hardware_version.trim().toLowerCase()
+			: "";
+	if (SESSION_HARDWARE_VERSIONS.includes(hw)) {
+		value.hardware_version = hw;
+	} else {
+		fieldErrors.hardware_version =
+			"Select MPCS V2 or V3 hardware specification.";
+	}
+
+	const enumFields = [
+		[
+			"loco_type",
+			SESSION_LOCO_TYPES,
+			"Select a valid locomotive type (WAG-5, WAG-7, WAP-4 or WAM-4).",
+		],
+		[
+			"aux_converter",
+			SESSION_AUX_CONVERTERS,
+			"Select a valid aux converter (ARNO or SIV).",
+		],
+		[
+			"dbr_type",
+			SESSION_DBR_TYPES,
+			"Select a valid DBR type (Roof-Mounted or Vertical).",
+		],
+	];
+	for (const [key, allowed, message] of enumFields) {
+		const picked = pickEnum(src[key], allowed);
+		if (picked) value[key] = picked;
+		else fieldErrors[key] = message;
+	}
+
+	for (const [key, meta] of Object.entries(SESSION_TEXT_FIELDS)) {
+		const raw = typeof src[key] === "string" ? src[key].trim() : "";
+		if (!raw) fieldErrors[key] = `${meta.label} is required.`;
+		else if (raw.length > meta.max)
+			fieldErrors[key] = `${meta.label} must be at most ${meta.max} characters.`;
+		else value[key] = raw;
+	}
+
+	return { valid: Object.keys(fieldErrors).length === 0, fieldErrors, value };
+}
+
+function rowToSessionConfig(row) {
+	return {
+		hardware_version: row.hardware_version || null,
+		loco_type: row.loco_type || SESSION_DEFAULTS.loco_type,
+		aux_converter: row.aux_converter || SESSION_DEFAULTS.aux_converter,
+		dbr_type: row.dbr_type || SESSION_DEFAULTS.dbr_type,
+		mpcs_serial_number: row.mpcs_serial_number || "",
+		loco_number: row.loco_number || "",
+		tested_by: row.tested_by || "",
+		tester_id: row.tester_id || "",
+		updated_at: row.updated_at || null,
+	};
+}
+
+/**
+ * Returns the persisted session row, or null when no session has ever been saved.
+ * `hardware_version` may be null for rows migrated from legacy metadata.
+ */
+function getSessionConfig() {
+	return new Promise((resolve) => {
+		if (!db) return resolve(null);
+		db.get("SELECT * FROM test_session_config WHERE id = 1", (err, row) => {
+			if (err || !row) return resolve(null);
+			resolve(rowToSessionConfig(row));
+		});
+	});
+}
+
+/**
+ * Validates and persists the full 8-field session. Also mirrors the provenance
+ * fields to legacy manual_test_metadata so older readers stay consistent.
+ */
+function saveSessionConfig(payload) {
 	return new Promise((resolve) => {
 		if (!db)
 			return resolve({
-				mpcs_serial_number: "",
-				loco_number: "",
-				tested_by: "",
-				tester_id: "",
+				success: false,
+				code: "DB_NOT_INITIALIZED",
+				error: "Database not initialized",
 			});
-		db.get("SELECT * FROM manual_test_metadata WHERE id = 1", (err, row) => {
-			if (err || !row) {
-				resolve({
-					mpcs_serial_number: "",
-					loco_number: "",
-					tested_by: "",
-					tester_id: "",
+		const validation = validateSessionConfig(payload);
+		if (!validation.valid) {
+			return resolve({
+				success: false,
+				code: "VALIDATION_ERROR",
+				fieldErrors: validation.fieldErrors,
+				error: "Session configuration is incomplete or invalid.",
+			});
+		}
+		const v = validation.value;
+		db.run(
+			`INSERT INTO test_session_config (id, hardware_version, loco_type, aux_converter, dbr_type, mpcs_serial_number, loco_number, tested_by, tester_id, updated_at)
+             VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+             ON CONFLICT(id) DO UPDATE SET
+                hardware_version=excluded.hardware_version,
+                loco_type=excluded.loco_type,
+                aux_converter=excluded.aux_converter,
+                dbr_type=excluded.dbr_type,
+                mpcs_serial_number=excluded.mpcs_serial_number,
+                loco_number=excluded.loco_number,
+                tested_by=excluded.tested_by,
+                tester_id=excluded.tester_id,
+                updated_at=CURRENT_TIMESTAMP`,
+			[
+				v.hardware_version,
+				v.loco_type,
+				v.aux_converter,
+				v.dbr_type,
+				v.mpcs_serial_number,
+				v.loco_number,
+				v.tested_by,
+				v.tester_id,
+			],
+			(err) => {
+				if (err) {
+					log.error("Error saving session config", err);
+					return resolve({ success: false, error: err.message });
+				}
+				writeLegacyMetadata(v).then(async () => {
+					const session = await getSessionConfig();
+					resolve({ success: true, session });
 				});
-			} else {
+			},
+		);
+	});
+}
+
+function provenanceValues(meta) {
+	const m = meta || {};
+	return [
+		m.mpcs_serial_number || "",
+		m.loco_number || "",
+		m.tested_by || "",
+		m.tester_id || "",
+	];
+}
+
+/** Mirrors provenance into legacy manual_test_metadata (kept for compatibility). */
+function writeLegacyMetadata(meta) {
+	return new Promise((resolve) => {
+		const [mpcs_serial_number, loco_number, tested_by, tester_id] =
+			provenanceValues(meta);
+		db.run(
+			`INSERT INTO manual_test_metadata (id, mpcs_serial_number, loco_number, tested_by, tester_id, updated_at)
+             VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+             ON CONFLICT(id) DO UPDATE SET
+                mpcs_serial_number=excluded.mpcs_serial_number,
+                loco_number=excluded.loco_number,
+                tested_by=excluded.tested_by,
+                tester_id=excluded.tester_id,
+                updated_at=CURRENT_TIMESTAMP`,
+			[mpcs_serial_number, loco_number, tested_by, tester_id],
+			(err) => {
+				if (err) log.error("Error mirroring legacy test metadata", err);
+				resolve();
+			},
+		);
+	});
+}
+
+/**
+ * One-time, idempotent migration: if test_session_config has no row and the legacy
+ * manual_test_metadata has one, copy provenance across. hardware_version stays NULL
+ * to force explicit V2/V3 confirmation on first launch after upgrade.
+ */
+function migrateLegacyTestMetadata() {
+	return new Promise((resolve) => {
+		if (!db) return resolve();
+		db.get("SELECT id FROM test_session_config WHERE id = 1", (err, row) => {
+			if (err) {
+				log.error("Session migration check failed", err);
+				return resolve();
+			}
+			if (row) return resolve();
+			db.get("SELECT * FROM manual_test_metadata WHERE id = 1", (lErr, legacy) => {
+				if (lErr || !legacy) return resolve();
+				db.run(
+					`INSERT INTO test_session_config (id, hardware_version, loco_type, aux_converter, dbr_type, mpcs_serial_number, loco_number, tested_by, tester_id, updated_at)
+                     VALUES (1, NULL, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))`,
+					[
+						SESSION_DEFAULTS.loco_type,
+						SESSION_DEFAULTS.aux_converter,
+						SESSION_DEFAULTS.dbr_type,
+						legacy.mpcs_serial_number || "",
+						legacy.loco_number || "",
+						legacy.tested_by || "",
+						legacy.tester_id || "",
+						legacy.updated_at || null,
+					],
+					(iErr) => {
+						if (iErr) log.error("Legacy session migration failed", iErr);
+						else log.info("Migrated manual_test_metadata into test_session_config");
+						resolve();
+					},
+				);
+			});
+		});
+	});
+}
+
+// --- Manual Test Metadata Facade (backwards-compatible wrappers) ---
+function getTestMetadata() {
+	const empty = {
+		mpcs_serial_number: "",
+		loco_number: "",
+		tested_by: "",
+		tester_id: "",
+	};
+	return new Promise((resolve) => {
+		if (!db) return resolve(empty);
+		db.get(
+			"SELECT mpcs_serial_number, loco_number, tested_by, tester_id FROM test_session_config WHERE id = 1",
+			(err, row) => {
+				if (err || !row) return resolve(empty);
 				resolve({
 					mpcs_serial_number: row.mpcs_serial_number || "",
 					loco_number: row.loco_number || "",
 					tested_by: row.tested_by || "",
 					tester_id: row.tester_id || "",
 				});
-			}
-		});
+			},
+		);
 	});
 }
 
@@ -673,30 +920,44 @@ function saveTestMetadata(metadata) {
 	return new Promise((resolve) => {
 		if (!db)
 			return resolve({ success: false, error: "Database not initialized" });
-		const { mpcs_serial_number, loco_number, tested_by, tester_id } =
-			metadata || {};
+		const values = provenanceValues(metadata);
 		db.run(
-			`INSERT INTO manual_test_metadata (id, mpcs_serial_number, loco_number, tested_by, tester_id, updated_at)
+			`INSERT INTO test_session_config (id, mpcs_serial_number, loco_number, tested_by, tester_id, updated_at)
              VALUES (1, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-             ON CONFLICT(id) DO UPDATE SET 
+             ON CONFLICT(id) DO UPDATE SET
                 mpcs_serial_number=excluded.mpcs_serial_number,
                 loco_number=excluded.loco_number,
                 tested_by=excluded.tested_by,
                 tester_id=excluded.tester_id,
                 updated_at=CURRENT_TIMESTAMP`,
-			[
-				mpcs_serial_number || "",
-				loco_number || "",
-				tested_by || "",
-				tester_id || "",
-			],
-			function (err) {
+			values,
+			async (err) => {
 				if (err) {
 					log.error("Error saving test metadata", err);
-					resolve({ success: false, error: err.message });
-				} else {
-					resolve({ success: true });
+					return resolve({ success: false, error: err.message });
 				}
+				await writeLegacyMetadata(metadata);
+				resolve({ success: true });
+			},
+		);
+	});
+}
+
+/** Updates provenance on an existing recording session row (post-recording edit). */
+function updateRecordingSessionMetadata(sessionId, metadata) {
+	return new Promise((resolve) => {
+		if (!db)
+			return resolve({ success: false, error: "Database not initialized" });
+		const [mpcs_serial_number, loco_number, tested_by, tester_id] =
+			provenanceValues(metadata);
+		db.run(
+			`UPDATE manual_recording_sessions
+             SET mpcs_serial_number = ?, loco_number = ?, tested_by = ?, tester_id = ?
+             WHERE id = ?`,
+			[mpcs_serial_number, loco_number, tested_by, tester_id, sessionId],
+			function (err) {
+				if (err) resolve({ success: false, error: err.message });
+				else resolve({ success: true, changes: this.changes });
 			},
 		);
 	});
@@ -917,6 +1178,14 @@ function getSequenceRunById(id) {
 module.exports = {
 	initDatabase,
 	closeDatabase,
+	SESSION_HARDWARE_VERSIONS,
+	SESSION_LOCO_TYPES,
+	SESSION_AUX_CONVERTERS,
+	SESSION_DBR_TYPES,
+	validateSessionConfig,
+	getSessionConfig,
+	saveSessionConfig,
+	updateRecordingSessionMetadata,
 	getMappedSignals,
 	addMappedSignal,
 	updateMappedSignal,

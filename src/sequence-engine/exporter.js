@@ -55,7 +55,7 @@ async function generateSequenceCertificateWorkbook(runRecord) {
 	titleCell.alignment = { horizontal: "center", vertical: "middle" };
 	certSheet.getRow(1).height = 32;
 
-	// Rows 2..11: Key-Value Provenance
+	// Rows 2..: Key-Value Provenance
 	const equipmentParts = [
 		metadata.aux_converter || null,
 		metadata.dbr_type ? `${metadata.dbr_type} DBR` : null,
@@ -64,8 +64,19 @@ async function generateSequenceCertificateWorkbook(runRecord) {
 		? `${metadata.loco_type} Electric Locomotive${equipmentParts.length > 0 ? ` (${equipmentParts.join(", ")})` : ""}`
 		: "Standard Electric Locomotive";
 
+	// MPCS Spec: "v2" -> "MPCS V2", "v3" -> "MPCS V3"; legacy/absent -> "N/A"
+	const hwVersion =
+		typeof metadata.hardware_version === "string"
+			? metadata.hardware_version.trim().toLowerCase()
+			: "";
+	const mpcsSpecValue =
+		hwVersion === "v2" || hwVersion === "v3"
+			? `MPCS ${hwVersion.toUpperCase()}`
+			: "N/A";
+
 	const certData = [
 		["Locomotive Model", locoModelValue],
+		["MPCS Spec", mpcsSpecValue],
 		["MPCS Serial Number", metadata.mpcs_serial_number || "MPCS-TESTBENCH"],
 		["Locomotive (LOCO) Number", metadata.loco_number || "LOCO-23145"],
 		["Tested By (Technician)", metadata.tested_by || "Testbench Operator"],
@@ -137,10 +148,11 @@ async function generateSequenceCertificateWorkbook(runRecord) {
 		}
 	});
 
-	// Standard footer in certificate
-	certSheet.getRow(14).height = 18;
-	certSheet.mergeCells("A14:B14");
-	const footerCell = certSheet.getCell("A14");
+	// Standard footer in certificate (one blank row after the last data row)
+	const footerRow = certData.length + 3;
+	certSheet.getRow(footerRow).height = 18;
+	certSheet.mergeCells(`A${footerRow}:B${footerRow}`);
+	const footerCell = certSheet.getCell(`A${footerRow}`);
 	footerCell.value = "Generated using: www.aics.co.in MPCS Testbench Dashboard";
 	footerCell.font = {
 		name: "Calibri",
