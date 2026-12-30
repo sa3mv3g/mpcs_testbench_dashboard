@@ -448,17 +448,36 @@ document.addEventListener("DOMContentLoaded", async () => {
 		return { ip: dev.ip, port: dev.port || 502, id: dev.id };
 	};
 
+	// --- Generic Interlocking Engine UI (plans/generic-interlocking-plan.md §7) ---
+	const I2I_STORAGE_KEY = "manual_dashboard_interlock_enabled";
+	const O2I_STORAGE_KEY = "manual_dashboard_o2i_interlock_enabled";
 	let isManualInterlockEnabled = true;
 	try {
-		const savedInterlock = localStorage.getItem(
-			"manual_dashboard_interlock_enabled",
-		);
-		if (savedInterlock === "false") {
+		if (localStorage.getItem(I2I_STORAGE_KEY) === "false") {
 			isManualInterlockEnabled = false;
 		}
 	} catch (e) {}
+	let isO2IInterlockEnabled = false;
 
 	const btnManualInterlock = document.getElementById("btn-manual-interlock");
+	const btnO2iInterlock = document.getElementById("btn-manual-o2i-interlock");
+	const btnInterlockRules = document.getElementById("btn-interlock-rules");
+	const interlockRulesCount = document.getElementById("interlock-rules-count");
+	const modalInterlock = document.getElementById("modal-interlock-rules");
+	const interlockSpecPill = document.getElementById("interlock-spec-pill");
+
+	const persistLocal = (key, value) => {
+		try {
+			localStorage.setItem(key, String(value));
+		} catch (e) {}
+	};
+
+	/** Shows/hides the #manual-lockout overlay (plan §7.3). */
+	const setManualLockout = (locked) => {
+		const overlay = document.getElementById("manual-lockout");
+		if (overlay) overlay.style.display = locked ? "flex" : "none";
+	};
+
 	const updateManualInterlockButton = () => {
 		if (!btnManualInterlock) return;
 		if (isManualInterlockEnabled) {
@@ -475,25 +494,652 @@ document.addEventListener("DOMContentLoaded", async () => {
 			btnManualInterlock.style.color = "#475569";
 		}
 	};
-	updateManualInterlockButton();
 
-	if (btnManualInterlock) {
-		btnManualInterlock.addEventListener("click", () => {
-			isManualInterlockEnabled = !isManualInterlockEnabled;
-			try {
-				localStorage.setItem(
-					"manual_dashboard_interlock_enabled",
-					String(isManualInterlockEnabled),
-				);
-			} catch (e) {}
+	const updateO2iInterlockButton = () => {
+		if (!btnO2iInterlock) return;
+		btnO2iInterlock.setAttribute("aria-pressed", String(isO2IInterlockEnabled));
+		if (isO2IInterlockEnabled) {
+			btnO2iInterlock.classList.add("active");
+			btnO2iInterlock.textContent = "⚡ Auto-Feedback (O→I): ON";
+			btnO2iInterlock.style.backgroundColor = "#b45309";
+			btnO2iInterlock.style.borderColor = "#92400e";
+			btnO2iInterlock.style.color = "#fff";
+		} else {
+			btnO2iInterlock.classList.remove("active");
+			btnO2iInterlock.textContent = "⚡ Auto-Feedback (O→I): OFF";
+			btnO2iInterlock.style.backgroundColor = "#e2e8f0";
+			btnO2iInterlock.style.borderColor = "#cbd5e1";
+			btnO2iInterlock.style.color = "#475569";
+		}
+	};
+
+	/** Pushes a partial config patch to Main; returns the authoritative config or null on failure. */
+	const pushInterlockConfig = async (patch) => {
+		if (!window.api || !window.api.setInterlockConfig) return null;
+		try {
+			const res = await window.api.setInterlockConfig(patch);
+			return res && res.config ? res.config : null;
+		} catch (err) {
+			console.error("Interlock config sync failed:", err);
+			return null;
+		}
+	};
+
+	/** Applies a Main-Process config snapshot to local state, persistence and buttons. */
+	const applyInterlockConfigToUi = (cfg) => {
+		if (!cfg) return;
+		if (
+			typeof cfg.iToIEnabled === "boolean" &&
+			cfg.iToIEnabled !== isManualInterlockEnabled
+		) {
+			isManualInterlockEnabled = cfg.iToIEnabled;
+			persistLocal(I2I_STORAGE_KEY, isManualInterlockEnabled);
 			updateManualInterlockButton();
+		}
+		if (
+			typeof cfg.oToIEnabled === "boolean" &&
+			cfg.oToIEnabled !== isO2IInterlockEnabled
+		) {
+			isO2IInterlockEnabled = cfg.oToIEnabled;
+			persistLocal(O2I_STORAGE_KEY, isO2IInterlockEnabled);
+			updateO2iInterlockButton();
+		}
+	};
+
+	// --- Interlock Rules Editor (plans/generic-interlocking-plan.md §7.2) ---
+	const interlockState = {
+		rules: [],
+		filterType: "all",
+		filterHw: "all",
+		search: "",
+		editingRule: null,
+	};
+	const interlockTbody = document.getElementById("interlock-rules-tbody");
+	const interlockEmpty = document.getElementById("interlock-rules-empty");
+	const formInterlock = document.getElementById("interlock-rule-form");
+	const fInterlockTitle = document.getElementById("interlock-form-title");
+	const fName = document.getElementById("interlock-form-name");
+	const fType = document.getElementById("interlock-form-type");
+	const fHw = document.getElementById("interlock-form-hw");
+	const fSource = document.getElementById("interlock-form-source");
+	const fEdge = document.getElementById("interlock-form-edge");
+	const fBidir = document.getElementById("interlock-form-bidirectional");
+	const fBidirWrap = document.getElementById("interlock-form-bidir-wrap");
+	const fTargets = document.getElementById("interlock-form-targets");
+	const fNotes = document.getElementById("interlock-form-notes");
+	const fError = document.getElementById("interlock-form-error");
+
+	const canonicalPin = (raw) => {
+		const m = String(raw || "")
+			.trim()
+			.toUpperCase()
+			.match(/^([IO])-(\d+)$/);
+		if (!m) return "";
+		return `${m[1]}-${String(parseInt(m[2], 10)).padStart(2, "0")}`;
+	};
+
+	/** Human-readable pin label for the active spec, from SIGNAL_LABELS. */
+	const pinLabel = (tag) => {
+		const entry = window.SIGNAL_LABELS && window.SIGNAL_LABELS[tag];
+		if (!entry) return "";
+		return entry[getActiveManualHardwareVersion()] || "";
+	};
+
+	const pinDisplay = (tag) => {
+		const label = pinLabel(tag);
+		return label ? `${tag} — ${label}` : tag;
+	};
+
+	const buildPinOptions = (prefix, count, selected) => {
+		const frag = document.createDocumentFragment();
+		for (let i = 0; i < count; i++) {
+			const tag = `${prefix}-${String(i).padStart(2, "0")}`;
+			const opt = document.createElement("option");
+			opt.value = tag;
+			opt.textContent = pinDisplay(tag);
+			if (tag === selected) opt.selected = true;
+			frag.appendChild(opt);
+		}
+		return frag;
+	};
+
+	const populateSourceOptions = (type, selected) => {
+		const isI2I = type === "I_TO_I";
+		fSource.replaceChildren(
+			buildPinOptions(isI2I ? "I" : "O", isI2I ? 128 : 80, selected),
+		);
+	};
+
+	const updateFormTargetVisibility = () => {
+		const edge = fEdge.value;
+		fTargets.querySelectorAll(".interlock-target-falling").forEach((sel) => {
+			sel.style.display = edge === "rising" ? "none" : "";
+		});
+	};
+
+	const buildTargetRow = (target) => {
+		const row = document.createElement("div");
+		row.className = "interlock-target-row";
+
+		const tagSel = document.createElement("select");
+		tagSel.className = "interlock-target-tag";
+		tagSel.setAttribute("aria-label", "Target input pin");
+		tagSel.appendChild(buildPinOptions("I", 128, target ? target.tag : "I-00"));
+
+		const valSel = document.createElement("select");
+		valSel.className = "interlock-target-value";
+		valSel.setAttribute("aria-label", "On trigger value");
+		valSel.append(
+			new Option("On trigger: 1 (HIGH)", "1"),
+			new Option("On trigger: 0 (LOW)", "0"),
+		);
+		valSel.value = target && target.value === 0 ? "0" : "1";
+
+		const fallSel = document.createElement("select");
+		fallSel.className = "interlock-target-falling";
+		fallSel.setAttribute("aria-label", "On falling edge value");
+		fallSel.append(
+			new Option("On falling: Unchanged", ""),
+			new Option("On falling: 0 (LOW)", "0"),
+			new Option("On falling: 1 (HIGH)", "1"),
+		);
+		fallSel.value =
+			target && target.onFallingValue === 0
+				? "0"
+				: target && target.onFallingValue === 1
+					? "1"
+					: "";
+
+		const removeBtn = document.createElement("button");
+		removeBtn.type = "button";
+		removeBtn.className = "interlock-btn interlock-btn--danger";
+		removeBtn.textContent = "×";
+		removeBtn.title = "Remove target";
+		removeBtn.setAttribute("aria-label", "Remove target");
+		removeBtn.addEventListener("click", () => row.remove());
+
+		row.append(tagSel, valSel, fallSel, removeBtn);
+		return row;
+	};
+
+	const collectFormTargets = () => {
+		const edge = fEdge.value;
+		const out = [];
+		fTargets.querySelectorAll(".interlock-target-row").forEach((row) => {
+			const tag = row.querySelector(".interlock-target-tag").value;
+			const value = Number(row.querySelector(".interlock-target-value").value);
+			const fallRaw = row.querySelector(".interlock-target-falling").value;
+			let onFallingValue = null;
+			if (edge === "falling") {
+				onFallingValue = fallRaw === "" ? value : Number(fallRaw);
+			} else if (edge === "both" && fallRaw !== "") {
+				onFallingValue = Number(fallRaw);
+			}
+			out.push({ tag, value, onFallingValue });
+		});
+		return out;
+	};
+
+	const showFormError = (messages) => {
+		if (!fError) return;
+		if (!messages || messages.length === 0) {
+			fError.style.display = "none";
+			fError.textContent = "";
+			return;
+		}
+		fError.textContent = messages.join("\n");
+		fError.style.display = "block";
+	};
+
+	const closeRuleForm = () => {
+		if (formInterlock) formInterlock.style.display = "none";
+		interlockState.editingRule = null;
+		showFormError(null);
+	};
+
+	const openRuleForm = (rule) => {
+		interlockState.editingRule = rule || null;
+		fInterlockTitle.textContent = rule
+			? `Edit Rule #${rule.id}`
+			: "Add Rule";
+		fName.value = rule ? rule.name : "";
+		fType.value = rule ? rule.rule_type : "O_TO_I";
+		fHw.value = rule ? rule.hardware_version : "all";
+		populateSourceOptions(fType.value, rule ? rule.source_tag : "");
+		fEdge.value = rule ? rule.trigger_edge : "both";
+		fBidir.checked = !!(rule && rule.bidirectional);
+		fBidir.disabled = fType.value !== "I_TO_I";
+		if (fBidir.disabled) fBidir.checked = false;
+		fBidirWrap.style.opacity = fBidir.disabled ? "0.5" : "1";
+		fNotes.value = rule ? rule.notes || "" : "";
+
+		fTargets.replaceChildren();
+		const targets =
+			rule && Array.isArray(rule.targets) && rule.targets.length > 0
+				? rule.targets
+				: [{ tag: "I-00", value: 1, onFallingValue: 0 }];
+		for (const t of targets) fTargets.appendChild(buildTargetRow(t));
+		updateFormTargetVisibility();
+		showFormError(null);
+		formInterlock.style.display = "flex";
+		fName.focus();
+	};
+
+	const saveRuleFromForm = async () => {
+		const name = fName.value.trim();
+		const sourceTag = canonicalPin(fSource.value);
+		const targets = collectFormTargets();
+		const errors = [];
+		if (!name) errors.push("Rule name is required.");
+		if (!sourceTag) errors.push("Select a source pin.");
+		if (targets.length === 0) errors.push("At least one target pin is required.");
+		for (const t of targets) {
+			if (t.tag === sourceTag) {
+				errors.push(`Target ${t.tag} cannot equal the source pin.`);
+			}
+		}
+		if (errors.length > 0) {
+			showFormError(errors);
+			return;
+		}
+
+		const existing = interlockState.editingRule;
+		const payload = {
+			name,
+			rule_type: fType.value,
+			hardware_version: fHw.value,
+			source_tag: sourceTag,
+			trigger_edge: fEdge.value,
+			bidirectional: fType.value === "I_TO_I" && fBidir.checked,
+			targets,
+			enabled: existing ? !!existing.enabled : true,
+			notes: fNotes.value.trim(),
+		};
+		if (existing) payload.id = existing.id;
+
+		try {
+			const res = await window.api.saveInterlockRule(payload);
+			if (!res || !res.success) {
+				const msgs = [];
+				if (res && res.error) msgs.push(res.error);
+				if (res && res.fieldErrors) {
+					for (const [field, msg] of Object.entries(res.fieldErrors)) {
+						msgs.push(`${field}: ${msg}`);
+					}
+				}
+				showFormError(msgs.length ? msgs : ["Save failed."]);
+				return;
+			}
+			closeRuleForm();
+			await refreshInterlockRules();
 			if (typeof window.showStatus === "function") {
-				window.showStatus(
-					`Manual Dashboard Redundant Interlock ${isManualInterlockEnabled ? "ENABLED" : "DISABLED"}`,
-				);
+				window.showStatus(`Interlock rule "${name}" saved`);
+			}
+		} catch (err) {
+			showFormError([`Save failed: ${err.message}`]);
+		}
+	};
+
+	const badge = (text, cls) => {
+		const span = document.createElement("span");
+		span.className = `interlock-badge ${cls}`;
+		span.textContent = text;
+		return span;
+	};
+
+	const filteredInterlockRules = () => {
+		const active = getActiveManualHardwareVersion();
+		const q = interlockState.search.trim().toLowerCase();
+		const hw = interlockState.filterHw;
+		return interlockState.rules.filter((r) => {
+			if (interlockState.filterType !== "all" && r.rule_type !== interlockState.filterType) {
+				return false;
+			}
+			if (hw === "active" && !(r.hardware_version === "all" || r.hardware_version === active)) {
+				return false;
+			}
+			if ((hw === "v2" || hw === "v3") && r.hardware_version !== hw) return false;
+			if (hw === "all-hw" && r.hardware_version !== "all") return false;
+			if (q) {
+				const hay = [
+					r.name,
+					r.source_tag,
+					pinLabel(r.source_tag),
+					r.notes,
+					...(r.targets || []).map((t) => `${t.tag} ${pinLabel(t.tag)}`),
+				]
+					.join(" ")
+					.toLowerCase();
+				if (!hay.includes(q)) return false;
+			}
+			return true;
+		});
+	};
+
+	const renderInterlockRulesTable = () => {
+		if (!interlockTbody) return;
+		const rows = filteredInterlockRules();
+		interlockTbody.replaceChildren();
+		interlockEmpty.style.display = rows.length === 0 ? "block" : "none";
+
+		for (const rule of rows) {
+			const tr = document.createElement("tr");
+			tr.dataset.ruleId = String(rule.id);
+
+			// Enabled toggle
+			const tdEnabled = document.createElement("td");
+			const cb = document.createElement("input");
+			cb.type = "checkbox";
+			cb.checked = !!rule.enabled;
+			cb.className = "interlock-rule-enabled";
+			cb.setAttribute("aria-label", `Enable rule ${rule.name}`);
+			cb.addEventListener("change", async () => {
+				try {
+					const res = await window.api.toggleInterlockRule(rule.id, cb.checked);
+					if (!res || !res.success) throw new Error((res && res.error) || "toggle failed");
+					await refreshInterlockRules();
+				} catch (err) {
+					cb.checked = !cb.checked;
+					if (typeof window.showStatus === "function") {
+						window.showStatus(`Rule toggle failed: ${err.message}`, true);
+					}
+				}
+			});
+			tdEnabled.appendChild(cb);
+
+			// Type
+			const tdType = document.createElement("td");
+			tdType.appendChild(
+				badge(
+					rule.rule_type === "I_TO_I" ? "I→I" : "O→I",
+					rule.rule_type === "I_TO_I" ? "interlock-badge--i2i" : "interlock-badge--o2i",
+				),
+			);
+
+			// Spec
+			const tdHw = document.createElement("td");
+			tdHw.appendChild(badge(String(rule.hardware_version).toUpperCase(), "interlock-badge--hw"));
+
+			// Name & notes
+			const tdName = document.createElement("td");
+			const nameEl = document.createElement("div");
+			nameEl.textContent = rule.name;
+			nameEl.style.fontWeight = "600";
+			tdName.appendChild(nameEl);
+			if (rule.notes) {
+				const notesEl = document.createElement("div");
+				notesEl.textContent = rule.notes;
+				notesEl.style.color = "#64748b";
+				notesEl.style.fontSize = "11px";
+				tdName.appendChild(notesEl);
+			}
+
+			// Source pin
+			const tdSource = document.createElement("td");
+			tdSource.textContent = pinDisplay(rule.source_tag);
+
+			// Edge + bidirectional
+			const tdEdge = document.createElement("td");
+			const edgeText = { rising: "Rising", falling: "Falling", both: "Both" }[rule.trigger_edge] || rule.trigger_edge;
+			tdEdge.append(document.createTextNode(edgeText));
+			if (rule.bidirectional) {
+				tdEdge.append(" ", badge("⇄ Bidir", "interlock-badge--bidir"));
+			}
+
+			// Targets
+			const tdTargets = document.createElement("td");
+			for (const t of rule.targets || []) {
+				const chip = document.createElement("span");
+				chip.className = "interlock-target-chip";
+				const fall = t.onFallingValue === null || t.onFallingValue === undefined ? "–" : t.onFallingValue;
+				chip.textContent = `${t.tag}: ${t.value}/${fall}`;
+				chip.title = pinDisplay(t.tag);
+				tdTargets.appendChild(chip);
+			}
+
+			// Actions
+			const tdActions = document.createElement("td");
+			const btnEdit = document.createElement("button");
+			btnEdit.type = "button";
+			btnEdit.className = "interlock-btn";
+			btnEdit.textContent = "Edit";
+			btnEdit.addEventListener("click", () => openRuleForm(rule));
+			const btnDel = document.createElement("button");
+			btnDel.type = "button";
+			btnDel.className = "interlock-btn interlock-btn--danger";
+			btnDel.textContent = "Delete";
+			btnDel.addEventListener("click", async () => {
+				if (!window.confirm(`Delete interlock rule "${rule.name}"?`)) return;
+				try {
+					const res = await window.api.deleteInterlockRule(rule.id);
+					if (!res || !res.success) throw new Error((res && res.error) || "delete failed");
+					await refreshInterlockRules();
+				} catch (err) {
+					if (typeof window.showStatus === "function") {
+						window.showStatus(`Delete failed: ${err.message}`, true);
+					}
+				}
+			});
+			tdActions.append(btnEdit, " ", btnDel);
+
+			tr.append(tdEnabled, tdType, tdHw, tdName, tdSource, tdEdge, tdTargets, tdActions);
+			interlockTbody.appendChild(tr);
+		}
+	};
+
+	const updateInterlockRulesCountBadge = () => {
+		if (!interlockRulesCount) return;
+		const active = getActiveManualHardwareVersion();
+		const n = interlockState.rules.filter(
+			(r) => r.enabled && (r.hardware_version === "all" || r.hardware_version === active),
+		).length;
+		interlockRulesCount.textContent = String(n);
+		interlockRulesCount.title = `${n} enabled rule(s) for MPCS ${active.toUpperCase()}`;
+	};
+
+	const refreshInterlockRules = async () => {
+		if (!window.api || !window.api.listInterlockRules) return;
+		try {
+			const rules = await window.api.listInterlockRules();
+			interlockState.rules = Array.isArray(rules) ? rules : [];
+		} catch (err) {
+			if (typeof window.showStatus === "function") {
+				window.showStatus(`Failed to load interlock rules: ${err.message}`, true);
+			}
+			return;
+		}
+		renderInterlockRulesTable();
+		updateInterlockRulesCountBadge();
+	};
+
+	const openInterlockModal = async () => {
+		if (!modalInterlock) return;
+		if (interlockSpecPill) {
+			interlockSpecPill.textContent = `Active Spec: MPCS ${getActiveManualHardwareVersion().toUpperCase()}`;
+		}
+		closeRuleForm();
+		modalInterlock.style.display = "flex";
+		await refreshInterlockRules();
+	};
+
+	const closeInterlockModal = () => {
+		if (modalInterlock) modalInterlock.style.display = "none";
+		closeRuleForm();
+	};
+
+	const isInterlockModalOpen = () =>
+		!!modalInterlock && modalInterlock.style.display === "flex";
+
+	/** One-time wiring + startup sync (plan §7.3 & §6.6). */
+	const initInterlockUi = async () => {
+		updateManualInterlockButton();
+		updateO2iInterlockButton();
+
+		if (btnManualInterlock) {
+			btnManualInterlock.addEventListener("click", async () => {
+				isManualInterlockEnabled = !isManualInterlockEnabled;
+				persistLocal(I2I_STORAGE_KEY, isManualInterlockEnabled);
+				updateManualInterlockButton();
+				await pushInterlockConfig({ iToIEnabled: isManualInterlockEnabled });
+				if (typeof window.showStatus === "function") {
+					window.showStatus(
+						`Manual Dashboard Redundant Interlock ${isManualInterlockEnabled ? "ENABLED" : "DISABLED"}`,
+					);
+				}
+			});
+		}
+
+		if (btnO2iInterlock) {
+			btnO2iInterlock.addEventListener("click", async () => {
+				const next = !isO2IInterlockEnabled;
+				const cfg = await pushInterlockConfig({ oToIEnabled: next });
+				if (!cfg) {
+					if (typeof window.showStatus === "function") {
+						window.showStatus("Auto-Feedback (O→I) toggle failed: Main process unavailable", true);
+					}
+					return;
+				}
+				applyInterlockConfigToUi(cfg);
+				if (typeof window.showStatus === "function") {
+					window.showStatus(
+						`Auto-Feedback (O→I) ${isO2IInterlockEnabled ? "ENABLED" : "DISABLED"}`,
+					);
+				}
+			});
+		}
+
+		if (btnInterlockRules) {
+			btnInterlockRules.addEventListener("click", () => openInterlockModal());
+		}
+
+		// Rules Editor wiring
+		document.getElementById("btn-close-interlock-modal")?.addEventListener("click", closeInterlockModal);
+		document.getElementById("btn-done-interlock-modal")?.addEventListener("click", closeInterlockModal);
+		modalInterlock?.addEventListener("click", (e) => {
+			if (e.target === modalInterlock) closeInterlockModal();
+		});
+		document.addEventListener("keydown", (e) => {
+			if (e.key !== "Escape" || !isInterlockModalOpen()) return;
+			if (formInterlock && formInterlock.style.display === "flex") closeRuleForm();
+			else closeInterlockModal();
+		});
+
+		document.querySelectorAll("#modal-interlock-rules .interlock-tab").forEach((tab) => {
+			tab.addEventListener("click", () => {
+				interlockState.filterType = tab.dataset.filter || "all";
+				document.querySelectorAll("#modal-interlock-rules .interlock-tab").forEach((t) => {
+					const on = t === tab;
+					t.classList.toggle("active", on);
+					t.setAttribute("aria-selected", String(on));
+				});
+				renderInterlockRulesTable();
+			});
+		});
+		document.getElementById("interlock-filter-hw")?.addEventListener("change", (e) => {
+			interlockState.filterHw = e.target.value;
+			renderInterlockRulesTable();
+		});
+		document.getElementById("interlock-search-input")?.addEventListener("input", (e) => {
+			interlockState.search = e.target.value;
+			renderInterlockRulesTable();
+		});
+		document.getElementById("btn-add-interlock-rule")?.addEventListener("click", () => openRuleForm(null));
+		document.getElementById("btn-cancel-interlock-rule")?.addEventListener("click", closeRuleForm);
+		document.getElementById("btn-save-interlock-rule")?.addEventListener("click", saveRuleFromForm);
+		document.getElementById("btn-add-interlock-target")?.addEventListener("click", () => {
+			fTargets.appendChild(buildTargetRow({ tag: "I-00", value: 1, onFallingValue: 0 }));
+			updateFormTargetVisibility();
+		});
+		fType.addEventListener("change", () => {
+			populateSourceOptions(fType.value, "");
+			fBidir.disabled = fType.value !== "I_TO_I";
+			if (fBidir.disabled) fBidir.checked = false;
+			fBidirWrap.style.opacity = fBidir.disabled ? "0.5" : "1";
+		});
+		fEdge.addEventListener("change", updateFormTargetVisibility);
+
+		document.getElementById("btn-export-interlock-rules")?.addEventListener("click", async () => {
+			try {
+				const res = await window.api.exportInterlockRules();
+				if (!res || res.canceled) return;
+				if (res.success) {
+					window.showStatus(`Exported ${res.count} interlock rule(s)`);
+				} else {
+					window.showStatus(`Export failed: ${res.error || "unknown error"}`, true);
+				}
+			} catch (err) {
+				window.showStatus(`Export failed: ${err.message}`, true);
 			}
 		});
-	}
+
+		document.getElementById("btn-import-interlock-rules")?.addEventListener("click", async () => {
+			// Two-step prompt: OK = replace, Cancel = merge (Electron does not support window.prompt).
+			const replace = window.confirm(
+				"Import interlock rules from JSON.\n\nOK = REPLACE all existing rules.\nCancel = MERGE imported rules with existing rules.",
+			);
+			try {
+				const res = await window.api.importInterlockRules({ mode: replace ? "replace" : "merge" });
+				if (!res || res.canceled) return;
+				if (res.success) {
+					window.showStatus(`Imported ${res.importedCount ?? 0} rule(s) (${replace ? "replace" : "merge"})`);
+					await refreshInterlockRules();
+				} else {
+					const detail = Array.isArray(res.errors)
+						? res.errors.slice(0, 3).map((e) => (typeof e === "string" ? e : e.error || JSON.stringify(e))).join("; ")
+						: res.error;
+					window.showStatus(`Import failed: ${detail || "unknown error"}`, true);
+				}
+			} catch (err) {
+				window.showStatus(`Import failed: ${err.message}`, true);
+			}
+		});
+
+		document.getElementById("btn-reset-interlock-rules")?.addEventListener("click", async () => {
+			if (!window.confirm("Reset all interlock rules to factory defaults? Custom rules will be deleted.")) return;
+			try {
+				const res = await window.api.resetInterlockRulesToDefaults();
+				if (res && res.success) {
+					window.showStatus(`Interlock rules reset to ${res.count} factory defaults`);
+					await refreshInterlockRules();
+				} else {
+					window.showStatus("Reset failed", true);
+				}
+			} catch (err) {
+				window.showStatus(`Reset failed: ${err.message}`, true);
+			}
+		});
+
+		// Startup sync: iToI from localStorage -> Main; oToI persisted preference -> Main, then pull authoritative config.
+		let storedO2I = false;
+		try {
+			storedO2I = localStorage.getItem(O2I_STORAGE_KEY) === "true";
+		} catch (e) {}
+		if (window.api && window.api.setInterlockConfig) {
+			await pushInterlockConfig({
+				iToIEnabled: isManualInterlockEnabled,
+				oToIEnabled: storedO2I,
+			});
+		}
+		if (window.api && window.api.getInterlockConfig) {
+			try {
+				const cfg = await window.api.getInterlockConfig();
+				if (cfg) applyInterlockConfigToUi(cfg);
+			} catch (err) {
+				console.error("getInterlockConfig failed:", err);
+			}
+		}
+		updateO2iInterlockButton();
+
+		await refreshInterlockRules();
+
+		// Lockout on reload while a sequence is already running
+		if (window.api && window.api.getSequenceStatus) {
+			try {
+				const st = await window.api.getSequenceStatus();
+				if (st && st.isRunning) setManualLockout(true);
+			} catch (e) {}
+		}
+	};
 
 	// Active hardware spec comes exclusively from the session (plans §5.2). Bench/unconfigured mode defaults to V3.
 	const getActiveManualHardwareVersion = () => {
@@ -749,50 +1395,38 @@ document.addEventListener("DOMContentLoaded", async () => {
 					return;
 				}
 
-				// Mirror to redundant twin when Manual Redundant Interlock is enabled
-				if (isManualInterlockEnabled && window.api.getRedundantPartners) {
-					const activeVersion = getActiveManualHardwareVersion();
-					if (activeVersion) {
-						try {
-							const partners = await window.api.getRedundantPartners(
-								guiId,
-								activeVersion,
-							);
-							for (const partner of partners) {
-								const partnerEl = document.getElementById(partner.guiId);
-								const partnerDev = await getDeviceTarget(partner.devId);
-								if (!partnerDev) {
-									window.showStatus(
-										`Redundant twin ${partner.tag} (Device ${partner.devId}) is offline`,
-										true,
-									);
-									continue;
-								}
-								// Mark desired state PENDING before Modbus write so polling loop never treats the new value as MISMATCH
-								await window.api.setDesiredState(partner.guiId, val);
-								const pRes = await window.api.directWrite({
-									ip: partnerDev.ip,
-									port: partnerDev.port,
-									fc: "writeCoil",
-									address: partner.address,
-									value: !!val,
-									unitId: partner.devId,
-								});
-								if (pRes && pRes.success) {
-									setSwitchElementValue(partnerEl, val ? 1 : 0);
-								} else {
-									await window.api.setDesiredState(partner.guiId, prevVal);
-									const pErr =
-										pRes && pRes.error ? pRes.error : "Modbus write failed";
-									window.showStatus(
-										`Redundant twin ${partner.tag} write failed: ${pErr}`,
-										true,
-									);
-								}
+				// Unified Generic Interlocking Engine (plan §7.3): Main evaluates I→I rules
+				// (gated by interlockConfig.iToIEnabled) and performs the 3-way sync for every twin.
+				if (window.api.triggerInputInterlock) {
+					try {
+						const iRes = await window.api.triggerInputInterlock({
+							guiId,
+							value: val ? 1 : 0,
+							hardwareVersion: getActiveManualHardwareVersion(),
+						});
+						// Apply successful twin writes synchronously so UI is consistent before any IPC event arrives.
+						if (iRes && Array.isArray(iRes.applied)) {
+							for (const item of iRes.applied) {
+								if (!item || !item.guiId) continue;
+								setSwitchElementValue(
+									document.getElementById(item.guiId),
+									item.value ? 1 : 0,
+								);
 							}
-						} catch (rdtErr) {
-							console.error("Redundant interlock mirroring error:", rdtErr);
 						}
+						if (iRes && iRes.offline && iRes.offline.length > 0) {
+							const tags = iRes.offline
+								.map((o) => `${o.tag} (Device ${o.devId})`)
+								.join(", ");
+							window.showStatus(`Interlock target offline: ${tags}`, true);
+						} else if (iRes && iRes.failed && iRes.failed.length > 0) {
+							const msg = iRes.failed
+								.map((f) => `${f.tag}: ${f.error}`)
+								.join("; ");
+							window.showStatus(`Interlock target write failed: ${msg}`, true);
+						}
+					} catch (rdtErr) {
+						console.error("Interlock trigger error:", rdtErr);
 					}
 				}
 			} finally {
@@ -2457,9 +3091,38 @@ document.addEventListener("DOMContentLoaded", async () => {
 		btnRefreshHistory.addEventListener("click", loadSequenceHistory);
 	}
 
+	// Interlocking UI controller: toolbar, Rules Editor, startup config sync (plan §7)
+	initInterlockUi();
+
+	// Engine → Renderer: silent setpoint sync from interlock writes (plan §7.3)
+	if (window.api && window.api.onManualSetpointsUpdated) {
+		window.api.onManualSetpointsUpdated((payload) => {
+			if (!payload || !Array.isArray(payload.updates)) return;
+			for (const item of payload.updates) {
+				const el = document.getElementById(item.guiId);
+				if (el) setSwitchElementValue(el, item.value ? 1 : 0);
+				const dot = document.getElementById(getFeedbackDotId(item.guiId));
+				if (dot && dot !== el) {
+					dot.className = "v2-feedback-dot pending";
+					dot.title = "State: PENDING";
+				}
+			}
+			syncAllMacroSwitchStates();
+		});
+	}
+
+	// Engine → Renderer: Main-side config changes (e.g. Debug Freeze auto-disables O→I)
+	if (window.api && window.api.onInterlockConfigUpdated) {
+		window.api.onInterlockConfigUpdated((cfg) => {
+			applyInterlockConfigToUi(cfg);
+		});
+	}
+
 	// Register IPC Event Listeners
 	if (window.api && window.api.onSequenceStarted) {
 		window.api.onSequenceStarted((data) => {
+			setManualLockout(true);
+			if (isInterlockModalOpen()) closeInterlockModal();
 			isSeqRunning = true;
 			isSeqPaused = false;
 			setPauseButtonState("running");
@@ -2627,6 +3290,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (window.api && window.api.onSequenceFinished) {
 		window.api.onSequenceFinished((data) => {
 			if (activeSeqTimer) clearInterval(activeSeqTimer);
+			setManualLockout(false);
+			// Resync Manual Dashboard widgets from SQLite after resetAllDesiredStates() teardown (plan §3.4)
+			initDesiredStates().then(syncAllMacroSwitchStates);
 			isSeqRunning = false;
 			isSeqPaused = false;
 			setPauseButtonState("idle");

@@ -1,5 +1,6 @@
 const sqlite3 = require("sqlite3").verbose();
 const log = require("electron-log");
+const interlockEngine = require("./interlock-engine");
 
 let db;
 
@@ -135,7 +136,16 @@ function initDatabase(dbPath) {
 						if (err) log.error("Error creating tables", err);
 						// Runs after test_session_config creation (serialized), so the
 						// one-time legacy migration can safely read/write that table.
-						migrateLegacyTestMetadata().then(() => resolve());
+						// Interlock tables are created and seeded after the legacy migration.
+						// Failures are logged but never block app startup.
+						migrateLegacyTestMetadata()
+							.then(() => createInterlockTables())
+							.then(() => seedDefaultInterlockRulesIfNeeded())
+							.then(() => migrateGenericDefaultInterlockNames())
+							.catch((err) =>
+								log.error("Interlock rules initialisation failed", err),
+							)
+							.then(() => resolve());
 					},
 				);
 			});
@@ -1175,6 +1185,467 @@ function getSequenceRunById(id) {
 	});
 }
 
+// --- Generic Interlocking Rules (plan §4.3 / §4.4) ---
+const INTERLOCK_SEED_KEY = "seeded_v1";
+/** Sentinel: default rule names/notes were rewritten to vendor-neutral, step-free text. */
+const INTERLOCK_GENERIC_NAMES_KEY = "migrated_generic_names_v2";
+const INTERLOCK_EXPORT_SCHEMA_VERSION = 1;
+const INTERLOCK_APP_VERSION = (() => {
+	try {
+		return require("../package.json").version;
+	} catch (e) {
+		return "unknown";
+	}
+})();
+
+function dbRun(sql, params = []) {
+	return new Promise((resolve, reject) => {
+		db.run(sql, params, function (err) {
+			if (err) return reject(err);
+			resolve({ changes: this.changes, lastID: this.lastID });
+		});
+	});
+}
+
+function dbAll(sql, params = []) {
+	return new Promise((resolve, reject) => {
+		db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
+	});
+}
+
+function dbGet(sql, params = []) {
+	return new Promise((resolve, reject) => {
+		db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)));
+	});
+}
+
+/** Runs `work` inside BEGIN/COMMIT, rolling back on any thrown error. */
+async function withTransaction(work) {
+	await dbRun("BEGIN TRANSACTION");
+	try {
+		const result = await work();
+		await dbRun("COMMIT");
+		return result;
+	} catch (err) {
+		await dbRun("ROLLBACK").catch(() => {});
+		throw err;
+	}
+}
+
+async function createInterlockTables() {
+	await dbRun(`CREATE TABLE IF NOT EXISTS interlock_rules (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		rule_type TEXT NOT NULL CHECK (rule_type IN ('I_TO_I', 'O_TO_I')),
+		hardware_version TEXT NOT NULL DEFAULT 'all'
+			CHECK (hardware_version IN ('v2', 'v3', 'all')),
+		source_tag TEXT NOT NULL,
+		trigger_edge TEXT NOT NULL DEFAULT 'both'
+			CHECK (trigger_edge IN ('rising', 'falling', 'both')),
+		bidirectional INTEGER NOT NULL DEFAULT 0
+			CHECK (bidirectional IN (0, 1)),
+		targets_json TEXT NOT NULL,
+		enabled INTEGER NOT NULL DEFAULT 1
+			CHECK (enabled IN (0, 1)),
+		is_default INTEGER NOT NULL DEFAULT 0
+			CHECK (is_default IN (0, 1)),
+		notes TEXT NOT NULL DEFAULT '',
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`);
+	await dbRun(`CREATE INDEX IF NOT EXISTS idx_interlock_rules_lookup
+		ON interlock_rules (rule_type, hardware_version, enabled)`);
+	await dbRun(`CREATE TABLE IF NOT EXISTS interlock_meta (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`);
+}
+
+function rowToInterlockRule(row) {
+	let targets = [];
+	try {
+		targets = JSON.parse(row.targets_json) || [];
+	} catch (e) {}
+	return {
+		id: row.id,
+		name: row.name,
+		rule_type: row.rule_type,
+		hardware_version: row.hardware_version,
+		source_tag: row.source_tag,
+		trigger_edge: row.trigger_edge,
+		bidirectional: !!row.bidirectional,
+		targets,
+		enabled: !!row.enabled,
+		is_default: !!row.is_default,
+		notes: row.notes || "",
+		created_at: row.created_at || null,
+		updated_at: row.updated_at || null,
+	};
+}
+
+/** Column values in the order used by the INSERT/UPDATE statements below. */
+function interlockRuleParams(r) {
+	return [
+		r.name,
+		r.rule_type,
+		r.hardware_version,
+		r.source_tag,
+		r.trigger_edge,
+		r.bidirectional ? 1 : 0,
+		JSON.stringify(r.targets),
+		r.enabled ? 1 : 0,
+		r.notes || "",
+	];
+}
+
+function insertRuleRow(rule, isDefault) {
+	return dbRun(
+		`INSERT INTO interlock_rules (name, rule_type, hardware_version, source_tag, trigger_edge, bidirectional, targets_json, enabled, notes, is_default)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		[...interlockRuleParams(rule), isDefault ? 1 : 0],
+	);
+}
+
+function buildInterlockFilterClause(filters) {
+	const f = filters && typeof filters === "object" ? filters : {};
+	const where = [];
+	const params = [];
+	if (f.rule_type) {
+		where.push("rule_type = ?");
+		params.push(String(f.rule_type).toUpperCase());
+	}
+	if (f.hardware_version) {
+		where.push("hardware_version = ?");
+		params.push(String(f.hardware_version).toLowerCase());
+	}
+	if (f.enabled !== undefined && f.enabled !== null) {
+		where.push("enabled = ?");
+		params.push(f.enabled ? 1 : 0);
+	}
+	return {
+		clause: where.length ? `WHERE ${where.join(" AND ")}` : "",
+		params,
+	};
+}
+
+/**
+ * Idempotent first-run seeding of the 52 factory rules. Guarded by the
+ * `seeded_v1` sentinel so rules the operator deleted are never resurrected.
+ */
+async function seedDefaultInterlockRulesIfNeeded() {
+	if (!db) return { seeded: false };
+	const meta = await dbGet("SELECT value FROM interlock_meta WHERE key = ?", [
+		INTERLOCK_SEED_KEY,
+	]);
+	if (meta) return { seeded: false };
+	const defaults = interlockEngine.DEFAULT_INTERLOCK_RULES;
+	await withTransaction(async () => {
+		for (const rule of defaults) await insertRuleRow(rule, true);
+		await dbRun(
+			"INSERT OR REPLACE INTO interlock_meta (key, value, updated_at) VALUES (?, '1', CURRENT_TIMESTAMP)",
+			[INTERLOCK_SEED_KEY],
+		);
+		// Fresh seeds already carry the clean names, so the rename migration is a no-op.
+		await markGenericNamesMigrated();
+	});
+	log.info(`Seeded ${defaults.length} default interlock rules.`);
+	return { seeded: true, count: defaults.length };
+}
+
+async function markGenericNamesMigrated() {
+	await dbRun(
+		"INSERT OR REPLACE INTO interlock_meta (key, value, updated_at) VALUES (?, '1', CURRENT_TIMESTAMP)",
+		[INTERLOCK_GENERIC_NAMES_KEY],
+	);
+}
+
+/** Identity used to match a seeded row to its factory spec (ignores name/notes). */
+function defaultRuleMatchKey(ruleType, hardwareVersion, sourceTag, targetsJson) {
+	return JSON.stringify([ruleType, hardwareVersion, sourceTag, targetsJson]);
+}
+
+/**
+	* One-time, idempotent rename for databases seeded before the names were made
+	* vendor-neutral. Only `is_default = 1` rows matching a factory spec by
+	* (rule_type, hardware_version, source_tag, targets_json) have `name` and
+	* `notes` rewritten. `enabled` and user-created rules are never touched.
+	* Guarded by the `migrated_generic_names_v2` sentinel.
+	*/
+async function migrateGenericDefaultInterlockNames() {
+	if (!db) return { migrated: false, updated: 0 };
+	const meta = await dbGet("SELECT value FROM interlock_meta WHERE key = ?", [
+		INTERLOCK_GENERIC_NAMES_KEY,
+	]);
+	if (meta) return { migrated: false, updated: 0 };
+
+	const defaultsByKey = new Map();
+	for (const rule of interlockEngine.DEFAULT_INTERLOCK_RULES) {
+		defaultsByKey.set(
+			defaultRuleMatchKey(
+				rule.rule_type,
+				rule.hardware_version,
+				rule.source_tag,
+				JSON.stringify(rule.targets),
+			),
+			rule,
+		);
+	}
+
+	let updated = 0;
+	await withTransaction(async () => {
+		const rows = await dbAll(
+			`SELECT id, rule_type, hardware_version, source_tag, targets_json, name, notes
+			 FROM interlock_rules WHERE is_default = 1`,
+		);
+		for (const row of rows) {
+			const spec = defaultsByKey.get(
+				defaultRuleMatchKey(
+					row.rule_type,
+					row.hardware_version,
+					row.source_tag,
+					row.targets_json,
+				),
+			);
+			if (!spec) continue;
+			const notes = spec.notes || "";
+			if (row.name === spec.name && (row.notes || "") === notes) continue;
+			await dbRun(
+				"UPDATE interlock_rules SET name = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+				[spec.name, notes, row.id],
+			);
+			updated++;
+		}
+		await markGenericNamesMigrated();
+	});
+	if (updated) log.info(`Renamed ${updated} default interlock rules (generic names).`);
+	return { migrated: true, updated };
+}
+
+/** Lists rules ordered by id ASC. Optional filters: rule_type, hardware_version, enabled. */
+async function listInterlockRules(filters) {
+	if (!db) return [];
+	try {
+		const { clause, params } = buildInterlockFilterClause(filters);
+		const rows = await dbAll(
+			`SELECT * FROM interlock_rules ${clause} ORDER BY id ASC`,
+			params,
+		);
+		return rows.map(rowToInterlockRule);
+	} catch (err) {
+		log.error("Error listing interlock rules", err);
+		return [];
+	}
+}
+
+/** Plan-name alias of listInterlockRules. */
+const getInterlockRules = listInterlockRules;
+
+async function getInterlockRule(id) {
+	if (!db) return null;
+	try {
+		const row = await dbGet("SELECT * FROM interlock_rules WHERE id = ?", [id]);
+		return row ? rowToInterlockRule(row) : null;
+	} catch (err) {
+		log.error("Error fetching interlock rule", err);
+		return null;
+	}
+}
+
+/**
+ * Inserts (no id) or updates (existing id) a rule after full validation.
+ * User-created rules are stored with is_default = 0; updates keep is_default.
+ */
+async function saveInterlockRule(rule) {
+	if (!db)
+		return { success: false, error: "Database not initialized" };
+	const validation = interlockEngine.validateInterlockRule(rule);
+	if (!validation.valid) {
+		return {
+			success: false,
+			error: "Interlock rule is invalid.",
+			fieldErrors: validation.fieldErrors,
+		};
+	}
+	const normalized = validation.normalized;
+	try {
+		const hasId =
+			rule && rule.id !== undefined && rule.id !== null && rule.id !== "";
+		if (hasId) {
+			const id = Number(rule.id);
+			if (!Number.isInteger(id)) {
+				return { success: false, error: "Invalid rule id." };
+			}
+			const existing = await dbGet(
+				"SELECT id FROM interlock_rules WHERE id = ?",
+				[id],
+			);
+			if (!existing) {
+				return { success: false, error: `Interlock rule ${id} not found.` };
+			}
+			await dbRun(
+				`UPDATE interlock_rules
+				 SET name = ?, rule_type = ?, hardware_version = ?, source_tag = ?, trigger_edge = ?,
+				     bidirectional = ?, targets_json = ?, enabled = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+				 WHERE id = ?`,
+				[...interlockRuleParams(normalized), id],
+			);
+			return { success: true, rule: await getInterlockRule(id) };
+		}
+		const { lastID } = await dbRun(
+			`INSERT INTO interlock_rules (name, rule_type, hardware_version, source_tag, trigger_edge, bidirectional, targets_json, enabled, notes, is_default)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			[...interlockRuleParams(normalized), 0],
+		);
+		return { success: true, rule: await getInterlockRule(lastID) };
+	} catch (err) {
+		log.error("Error saving interlock rule", err);
+		return { success: false, error: err.message };
+	}
+}
+
+async function deleteInterlockRule(id) {
+	if (!db)
+		return { success: false, error: "Database not initialized" };
+	try {
+		const { changes } = await dbRun(
+			"DELETE FROM interlock_rules WHERE id = ?",
+			[id],
+		);
+		return { success: true, changes };
+	} catch (err) {
+		log.error("Error deleting interlock rule", err);
+		return { success: false, error: err.message };
+	}
+}
+
+async function toggleInterlockRule(id, enabled) {
+	if (!db)
+		return { success: false, error: "Database not initialized" };
+	try {
+		const { changes } = await dbRun(
+			"UPDATE interlock_rules SET enabled = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+			[enabled ? 1 : 0, id],
+		);
+		if (!changes) return { success: false, error: `Interlock rule ${id} not found.` };
+		return { success: true, rule: await getInterlockRule(id) };
+	} catch (err) {
+		log.error("Error toggling interlock rule", err);
+		return { success: false, error: err.message };
+	}
+}
+
+/** Atomically replaces all rules with the factory set and re-marks the seed sentinel. */
+async function resetInterlockRulesToDefaults() {
+	if (!db)
+		return { success: false, error: "Database not initialized" };
+	const defaults = interlockEngine.DEFAULT_INTERLOCK_RULES;
+	try {
+		await withTransaction(async () => {
+			await dbRun("DELETE FROM interlock_rules");
+			await dbRun("DELETE FROM sqlite_sequence WHERE name = 'interlock_rules'");
+			for (const rule of defaults) await insertRuleRow(rule, true);
+			await dbRun(
+				"INSERT OR REPLACE INTO interlock_meta (key, value, updated_at) VALUES (?, '1', CURRENT_TIMESTAMP)",
+				[INTERLOCK_SEED_KEY],
+			);
+			await markGenericNamesMigrated();
+		});
+		const rules = await listInterlockRules();
+		return { success: true, count: rules.length, rules };
+	} catch (err) {
+		log.error("Error resetting interlock rules", err);
+		return { success: false, error: err.message };
+	}
+}
+
+/**
+ * Builds the JSON export payload (plan §4.4). The caller writes it to disk.
+ * @returns {{ success: true, count: number, payload: Object }}
+ */
+async function exportInterlockRules(filters) {
+	const rules = await listInterlockRules(filters);
+	const payload = {
+		schemaVersion: INTERLOCK_EXPORT_SCHEMA_VERSION,
+		exportedAt: new Date().toISOString(),
+		appVersion: INTERLOCK_APP_VERSION,
+		rules: rules.map((r) => ({
+			name: r.name,
+			rule_type: r.rule_type,
+			hardware_version: r.hardware_version,
+			source_tag: r.source_tag,
+			trigger_edge: r.trigger_edge,
+			bidirectional: r.bidirectional,
+			targets: r.targets,
+			enabled: r.enabled,
+			notes: r.notes,
+		})),
+	};
+	return { success: true, count: rules.length, payload };
+}
+
+/**
+ * Imports rules atomically. Every rule is validated before any write; one
+ * invalid rule rejects the whole payload. mode: 'replace' | 'merge'.
+ * Merge skips rules matching an existing (or earlier-in-payload) identity key.
+ */
+async function importInterlockRules(payload, mode = "merge") {
+	if (!db)
+		return { success: false, error: "Database not initialized" };
+	if (mode !== "replace" && mode !== "merge") {
+		return {
+			success: false,
+			code: "VALIDATION_ERROR",
+			error: `Unsupported import mode: ${JSON.stringify(mode)}`,
+		};
+	}
+	const validation = interlockEngine.validateImportPayload(payload);
+	if (!validation.valid) {
+		return {
+			success: false,
+			code: "VALIDATION_ERROR",
+			error: "Import payload is invalid; no rules were changed.",
+			errors: validation.errors,
+		};
+	}
+	try {
+		let importedCount = 0;
+		let skippedCount = 0;
+		await withTransaction(async () => {
+			const seenKeys = new Set();
+			if (mode === "replace") {
+				await dbRun("DELETE FROM interlock_rules");
+			} else {
+				const existing = await dbAll("SELECT * FROM interlock_rules");
+				for (const row of existing) {
+					seenKeys.add(
+						interlockEngine.interlockRuleIdentityKey(rowToInterlockRule(row)),
+					);
+				}
+			}
+			for (const rule of validation.rules) {
+				const key = interlockEngine.interlockRuleIdentityKey(rule);
+				if (seenKeys.has(key)) {
+					skippedCount++;
+					continue;
+				}
+				seenKeys.add(key);
+				await insertRuleRow(rule, false);
+				importedCount++;
+			}
+		});
+		return {
+			success: true,
+			importedCount,
+			skippedCount,
+			rules: await listInterlockRules(),
+		};
+	} catch (err) {
+		log.error("Error importing interlock rules", err);
+		return { success: false, error: err.message };
+	}
+}
+
 module.exports = {
 	initDatabase,
 	closeDatabase,
@@ -1217,4 +1688,15 @@ module.exports = {
 	saveSequenceRun,
 	getSequenceRunHistory,
 	getSequenceRunById,
+	seedDefaultInterlockRulesIfNeeded,
+	migrateGenericDefaultInterlockNames,
+	listInterlockRules,
+	getInterlockRules,
+	getInterlockRule,
+	saveInterlockRule,
+	deleteInterlockRule,
+	toggleInterlockRule,
+	resetInterlockRulesToDefaults,
+	exportInterlockRules,
+	importInterlockRules,
 };

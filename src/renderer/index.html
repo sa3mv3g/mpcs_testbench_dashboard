@@ -351,6 +351,295 @@
       border: 0;
     }
 
+    /* ── Interlock Rules Editor Modal (plans/generic-interlocking-plan.md §7.2) ── */
+    .interlock-count-badge {
+      display: inline-block;
+      min-width: 18px;
+      padding: 0 6px;
+      margin-left: 4px;
+      border-radius: 9px;
+      background: #f59e0b;
+      color: #1c1917;
+      font-size: 11px;
+      line-height: 18px;
+      text-align: center;
+    }
+    .modal-content--interlock {
+      width: 900px;
+      max-width: calc(100vw - 32px);
+      max-height: calc(100vh - 32px);
+      min-height: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .interlock-modal-header,
+    .interlock-modal-toolbar,
+    .interlock-modal-footer {
+      flex: 0 0 auto;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 16px;
+      box-sizing: border-box;
+    }
+    .interlock-modal-header {
+      justify-content: space-between;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .interlock-modal-header h3 {
+      margin: 0;
+      font-size: 16px;
+      display: inline-block;
+      margin-right: 8px;
+    }
+    .interlock-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      background: #e0f2fe;
+      color: #075985;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .interlock-icon-btn {
+      background: none;
+      border: none;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      color: #475569;
+    }
+    .interlock-modal-toolbar {
+      flex-wrap: wrap;
+      border-bottom: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .interlock-tabs {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .interlock-tab {
+      padding: 4px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      background: #fff;
+      color: #334155;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .interlock-tab.active {
+      background: #0f766e;
+      border-color: #115e59;
+      color: #fff;
+    }
+    .interlock-toolbar-input {
+      padding: 4px 6px;
+      font-size: 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    #interlock-search-input {
+      flex: 1 1 180px;
+      min-width: 0;
+    }
+    .interlock-btn {
+      padding: 5px 10px;
+      font-size: 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      background: #fff;
+      color: #334155;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .interlock-btn--primary {
+      background: #0f766e;
+      border-color: #115e59;
+      color: #fff;
+      font-weight: 600;
+    }
+    .interlock-btn--danger {
+      color: #991b1b;
+      border-color: #fecaca;
+    }
+    .interlock-modal-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-sizing: border-box;
+    }
+    .interlock-table-wrap {
+      overflow-x: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+    }
+    .interlock-table {
+      width: 100%;
+      min-width: 760px;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .interlock-table th,
+    .interlock-table td {
+      padding: 6px 8px;
+      border-bottom: 1px solid #e2e8f0;
+      text-align: left;
+      vertical-align: top;
+    }
+    .interlock-table th {
+      background: #f1f5f9;
+      color: #334155;
+      position: sticky;
+      top: 0;
+    }
+    .interlock-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .interlock-badge--o2i { background: #fef3c7; color: #92400e; }
+    .interlock-badge--i2i { background: #dbeafe; color: #1e40af; }
+    .interlock-badge--hw { background: #e2e8f0; color: #334155; }
+    .interlock-badge--bidir { background: #ede9fe; color: #5b21b6; }
+    .interlock-target-chip {
+      display: inline-block;
+      margin: 0 4px 4px 0;
+      padding: 1px 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-family: monospace;
+      font-size: 11px;
+      background: #fff;
+    }
+    .interlock-empty {
+      padding: 16px;
+      text-align: center;
+      color: #64748b;
+      font-size: 12px;
+    }
+    .interlock-form {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 12px;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-sizing: border-box;
+    }
+    .interlock-form h4 {
+      margin: 0;
+      font-size: 14px;
+    }
+    .interlock-form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+    }
+    .interlock-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      min-width: 0;
+    }
+    .interlock-field input,
+    .interlock-field select,
+    .interlock-field textarea {
+      padding: 5px 6px;
+      font-size: 12px;
+      font-weight: normal;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      box-sizing: border-box;
+      max-width: 100%;
+      width: 100%;
+    }
+    .interlock-checkbox {
+      flex-direction: row;
+      align-items: center;
+      gap: 6px;
+    }
+    .interlock-checkbox input {
+      width: auto;
+    }
+    .interlock-targets {
+      border: 1px dashed #94a3b8;
+      border-radius: 6px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .interlock-targets legend {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 0 4px;
+    }
+    .interlock-target-row {
+      display: grid;
+      grid-template-columns: minmax(140px, 2fr) 90px 120px auto;
+      gap: 6px;
+      align-items: center;
+    }
+    .interlock-target-row select {
+      padding: 4px;
+      font-size: 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .interlock-form-error {
+      color: #991b1b;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      padding: 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      white-space: pre-line;
+    }
+    .interlock-form-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .interlock-modal-footer {
+      justify-content: space-between;
+      flex-wrap: wrap;
+      border-top: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .interlock-footer-left {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 640px) {
+      .interlock-target-row {
+        grid-template-columns: 1fr 1fr;
+      }
+      .interlock-modal-header h3 {
+        font-size: 14px;
+      }
+    }
+
     /* ── Startup Session Setup Modal (plans/startup-session-setup-ux.md §7) ── */
     .modal-content--session {
       width: 760px;
@@ -1310,6 +1599,8 @@
       <div style="height: 24px; width: 1px; background-color: #ccc; margin: 0 4px;"></div>
 
       <button type="button" class="action-btn active" id="btn-manual-interlock" style="background-color: #0f766e; color: #fff; font-weight: bold; border: 1px solid #115e59; border-radius: 4px; padding: 6px 12px;" title="When enabled, toggling any primary/redundant switch automatically mirrors its redundant twin for the active V2/V3 spec">🔗 Redundant Interlock: ON</button>
+      <button type="button" class="action-btn" id="btn-manual-o2i-interlock" style="font-weight: bold; border: 1px solid #cbd5e1; border-radius: 4px; padding: 6px 12px; background-color: #e2e8f0; color: #475569;" title="Automatically drives feedback inputs (I-XX) on MPCS output (O-XX) transitions using configured O→I rules (150ms fast polling)">⚡ Auto-Feedback (O→I): OFF</button>
+      <button type="button" class="action-btn" id="btn-interlock-rules" style="background-color: #334155; color: #fff; font-weight: bold; border: 1px solid #1e293b; border-radius: 4px; padding: 6px 12px;" title="Open the Interlock Rules Editor (O→I and I→I rules)">⚙ Interlock Rules <span id="interlock-rules-count" class="interlock-count-badge">0</span></button>
     </div>
 
     <!-- WAG-5 Latched Macro Switches Panel -->
@@ -2827,6 +3118,121 @@
 
   <!-- Session change notice (non-blocking; plans/startup-session-setup-ux.md §4.4) -->
   <div id="session-hw-notice" class="session-hw-notice" role="status" hidden></div>
+
+  <!-- Interlock Rules Editor Modal (plans/generic-interlocking-plan.md §7.2) -->
+  <div id="modal-interlock-rules" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="interlock-modal-title">
+    <div class="modal-content modal-content--interlock">
+      <div class="interlock-modal-header">
+        <div>
+          <h3 id="interlock-modal-title">Interlock Rules Engine</h3>
+          <span id="interlock-spec-pill" class="interlock-pill">Active Spec: MPCS V3</span>
+        </div>
+        <button type="button" id="btn-close-interlock-modal" class="interlock-icon-btn" aria-label="Close Interlock Rules">×</button>
+      </div>
+
+      <div class="interlock-modal-toolbar">
+        <div role="tablist" class="interlock-tabs" aria-label="Rule type filter">
+          <button type="button" role="tab" id="interlock-filter-all" class="interlock-tab active" aria-selected="true" data-filter="all">All</button>
+          <button type="button" role="tab" id="interlock-filter-o2i" class="interlock-tab" aria-selected="false" data-filter="O_TO_I">O → I Auto-Feedback</button>
+          <button type="button" role="tab" id="interlock-filter-i2i" class="interlock-tab" aria-selected="false" data-filter="I_TO_I">I → I Redundant</button>
+        </div>
+        <select id="interlock-filter-hw" class="interlock-toolbar-input" aria-label="Hardware version filter">
+          <option value="all">All Versions</option>
+          <option value="active">Active Spec Only</option>
+          <option value="v2">V2</option>
+          <option value="v3">V3</option>
+          <option value="all-hw">All (V2 &amp; V3)</option>
+        </select>
+        <input type="search" id="interlock-search-input" class="interlock-toolbar-input" placeholder="Search name, pin tag, or label" aria-label="Search interlock rules" />
+        <button type="button" id="btn-add-interlock-rule" class="interlock-btn interlock-btn--primary">+ Add Rule</button>
+      </div>
+
+      <div class="interlock-modal-body">
+        <div class="interlock-table-wrap">
+          <table id="interlock-rules-table" class="interlock-table">
+            <thead>
+              <tr>
+                <th>Enabled</th>
+                <th>Type</th>
+                <th>Spec</th>
+                <th>Rule Name &amp; Notes</th>
+                <th>Source Pin</th>
+                <th>Edge</th>
+                <th>Targets</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="interlock-rules-tbody"></tbody>
+          </table>
+          <div id="interlock-rules-empty" class="interlock-empty" style="display: none;">No rules match the current filters.</div>
+        </div>
+
+        <form id="interlock-rule-form" class="interlock-form" style="display: none;" novalidate>
+          <h4 id="interlock-form-title">Add Rule</h4>
+          <div class="interlock-form-grid">
+            <label class="interlock-field">Rule Name
+              <input type="text" id="interlock-form-name" maxlength="120" required />
+            </label>
+            <label class="interlock-field">Rule Type
+              <select id="interlock-form-type">
+                <option value="O_TO_I">O → I Auto-Feedback</option>
+                <option value="I_TO_I">I → I Redundant</option>
+              </select>
+            </label>
+            <label class="interlock-field">Hardware Version
+              <select id="interlock-form-hw">
+                <option value="all">All (V2 &amp; V3)</option>
+                <option value="v2">V2</option>
+                <option value="v3">V3</option>
+              </select>
+            </label>
+            <label class="interlock-field">Source Pin
+              <select id="interlock-form-source"></select>
+            </label>
+            <label class="interlock-field">Trigger Edge
+              <select id="interlock-form-edge">
+                <option value="both">Both (rising &amp; falling)</option>
+                <option value="rising">Rising only</option>
+                <option value="falling">Falling only</option>
+              </select>
+            </label>
+            <label class="interlock-field interlock-checkbox" id="interlock-form-bidir-wrap">
+              <input type="checkbox" id="interlock-form-bidirectional" />
+              <span>Bidirectional (mirror back to source)</span>
+            </label>
+          </div>
+
+          <fieldset class="interlock-targets">
+            <legend>Targets</legend>
+            <div id="interlock-form-targets"></div>
+            <div>
+              <button type="button" id="btn-add-interlock-target" class="interlock-btn">+ Add Target Pin</button>
+            </div>
+          </fieldset>
+
+          <label class="interlock-field">Notes
+            <textarea id="interlock-form-notes" rows="2" maxlength="300"></textarea>
+          </label>
+
+          <div id="interlock-form-error" class="interlock-form-error" role="alert" style="display: none;"></div>
+
+          <div class="interlock-form-actions">
+            <button type="button" id="btn-cancel-interlock-rule" class="interlock-btn">Cancel</button>
+            <button type="button" id="btn-save-interlock-rule" class="interlock-btn interlock-btn--primary">Save Rule</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="interlock-modal-footer">
+        <div class="interlock-footer-left">
+          <button type="button" id="btn-export-interlock-rules" class="interlock-btn">Export JSON</button>
+          <button type="button" id="btn-import-interlock-rules" class="interlock-btn">Import JSON</button>
+          <button type="button" id="btn-reset-interlock-rules" class="interlock-btn interlock-btn--danger">Reset Defaults</button>
+        </div>
+        <button type="button" id="btn-done-interlock-modal" class="interlock-btn interlock-btn--primary">Close</button>
+      </div>
+    </div>
+  </div>
 
   <!-- About Modal Dialog -->
   <div id="modal-about" class="modal-overlay">

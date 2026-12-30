@@ -39,6 +39,7 @@ const {
 const {
 	generateSequenceCertificateWorkbook,
 } = require("./sequence-engine/exporter");
+const { InterlockEngine } = require("./interlock-engine");
 
 // Set Application User Model ID for Windows taskbar grouping and icon display
 if (app.setAppUserModelId) {
@@ -148,6 +149,61 @@ const AUTO_SESSION_SEED = {
 	updated_at: null,
 };
 
+// --- Generic Interlocking Engine runtime state (plan §6.1) ---
+const interlockEngine = new InterlockEngine();
+// Runtime toggle state (Manual Dashboard ONLY)
+const interlockConfig = {
+	iToIEnabled: true, // Defaults ON for E2E backward compatibility (#btn-manual-interlock)
+	oToIEnabled: false, // Defaults OFF for operator safety until explicitly enabled
+};
+let _interlockRulesCache = null; // Invalidated on any interlock:* mutation IPC
+let lastRunDebugFreeze = false; // Debug Freeze flag of the most recent sequence run
+const SEQUENCE_TEARDOWN_SETTLE_MS = 500; // post-teardown holdoff before O->I resumes
+const FAST_POLL_MS = 150; // O->I cadence (manual dashboard only)
+const NORMAL_POLL_MS = 500; // idle cadence
+const SEQUENCE_POLL_MS = 100; // sequence cadence
+
+function sendToRenderer(channel, data) {
+	if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
+		mainWindow.webContents.send(channel, data);
+	}
+}
+
+/** Shared SEQUENCE_ACTIVE guard for manual write / interlock IPC handlers (plan §6.5). */
+function rejectIfSequenceActive(channel) {
+	if (!isSequenceActive) return null;
+	log.warn(`[IPC] ${channel} rejected — automated sequence is active`);
+	return {
+		success: false,
+		code: "SEQUENCE_ACTIVE",
+		error: "Manual controls are locked while an automated sequence is running.",
+	};
+}
+
+/** Plan §6.1: matches renderer getActiveManualHardwareVersion(). */
+function getActiveHardwareVersion() {
+	if (
+		sessionMode === SESSION_MODES.CONFIGURED &&
+		activeSession &&
+		(activeSession.hardware_version === "v2" ||
+			activeSession.hardware_version === "v3")
+	) {
+		return activeSession.hardware_version;
+	}
+	return "v3";
+}
+
+function invalidateInterlockRulesCache() {
+	_interlockRulesCache = null;
+}
+
+async function getCachedInterlockRules() {
+	if (!_interlockRulesCache) {
+		_interlockRulesCache = await db.listInterlockRules();
+	}
+	return _interlockRulesCache;
+}
+
 // Sequence Engine Initialization
 const sequenceRegistry = new SequenceRegistry(
 	path.join(__dirname, "sequences"),
@@ -189,13 +245,36 @@ const sequenceRunner = new SequenceRunner({
 	},
 	latestIndicatorState,
 	emitToRenderer: (channel, data) => {
-		if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
-			mainWindow.webContents.send(channel, data);
+		// Debug Freeze on failure: auto-disable O->I so frozen hardware state is never mutated (plan §6.2)
+		if (
+			channel === "sequence:finished" &&
+			data &&
+			data.status === "FAIL" &&
+			lastRunDebugFreeze &&
+			interlockConfig.oToIEnabled
+		) {
+			interlockConfig.oToIEnabled = false;
+			log.warn(
+				"[Interlock] O->I auto-disabled: sequence ended in Debug Freeze failure.",
+			);
+			sendToRenderer("interlock:config-updated", {
+				iToIEnabled: interlockConfig.iToIEnabled,
+				oToIEnabled: false,
+				reason: "DEBUG_FREEZE_FAILURE",
+			});
 		}
+		sendToRenderer(channel, data);
 	},
 	onSequenceStateChange: (isActive) => {
+		const wasActive = isSequenceActive;
 		isSequenceActive = isActive;
 		log.info(`[Main] isSequenceActive updated to: ${isActive}`);
+		if (!wasActive && isActive) {
+			log.info("[Interlock] O->I hard-suspended for automated sequence.");
+		} else if (wasActive && !isActive) {
+			// true -> false: discard pre-teardown baseline + 500 ms settle holdoff (plan §6.2)
+			interlockEngine.resetBaseline(SEQUENCE_TEARDOWN_SETTLE_MS);
+		}
 	},
 	resetAllDesiredStates: async () => {
 		await db.resetAllDesiredStates();
@@ -227,6 +306,8 @@ modbusManager.on("live", async ({ ip, port }) => {
 		const devices = await db.getDevices();
 		const dev = devices.find((d) => d.ip === ip && d.port === port);
 		if (!dev) return;
+		// Fresh board: first poll after reconnect re-establishes O->I baseline (plan §6.2)
+		interlockEngine.clearDeviceBaseline(dev.id);
 
 		if (activeInterfaceIp) {
 			const parts = activeInterfaceIp.split(".").map(Number);
@@ -264,6 +345,239 @@ modbusManager.on("live", async ({ ip, port }) => {
 });
 
 const CONFIRMATION_GRACE_MS = 1500; // 3 polls
+
+/* ── Generic Interlocking Engine: ADR 0001 3-way sync helper (plan §6.4) ── */
+async function applyInterlockWrites(writes, meta = {}) {
+	const source = meta.source || "UNKNOWN";
+	if (isSequenceActive) {
+		return {
+			success: false,
+			code: "SEQUENCE_ACTIVE",
+			applied: [],
+			failed: [],
+			offline: [],
+		};
+	}
+	if (!Array.isArray(writes) || writes.length === 0) {
+		return { success: true, applied: [], failed: [], offline: [] };
+	}
+
+	// 1. Device filtering: offline boards are never written, cached, or persisted.
+	const devices = await db.getDevices();
+	const devById = new Map(devices.map((d) => [d.id, d]));
+	const eligible = [];
+	const offline = [];
+	for (const w of writes) {
+		const dev = devById.get(w.devId);
+		const conn =
+			dev && dev.ip && dev.port
+				? modbusManager.connections.get(`${dev.ip}:${dev.port}`)
+				: null;
+		if (dev && conn && conn.isConnected && conn.client && conn.client.isOpen) {
+			eligible.push({ ...w, dev });
+		} else {
+			offline.push({ tag: w.tag, guiId: w.guiId, devId: w.devId });
+		}
+	}
+	if (offline.length > 0) {
+		log.warn(
+			`[Interlock] ${source} skipped offline target(s): ${offline.map((o) => `${o.tag} (Device ${o.devId})`).join(", ")}`,
+		);
+	}
+	if (eligible.length === 0) {
+		return { success: true, applied: [], failed: [], offline };
+	}
+
+	// 2. Capture prior setpoints and mark PENDING BEFORE any hardware write (ADR 0001).
+	const prevSetpoints = new Map();
+	for (const w of eligible) {
+		if (!outputStateCache[w.guiId]) outputStateCache[w.guiId] = {};
+		const st = outputStateCache[w.guiId];
+		prevSetpoints.set(w.guiId, st.setpoint ?? 0);
+		st.setpoint = w.value;
+		st.confirmationState = "PENDING";
+		st.pendingUntil = Date.now() + CONFIRMATION_GRACE_MS;
+		st.consecutiveFails = 0;
+	}
+
+	let applied = [];
+	let failed = [];
+	try {
+		const dbRes = await db.setDesiredStatesBatch(
+			eligible.map((w) => ({ guiId: w.guiId, value: w.value })),
+		);
+		if (dbRes && dbRes.success === false) {
+			throw new Error(dbRes.error || "SQLite persistence failed");
+		}
+	} catch (err) {
+		log.error(`[Interlock] ${source} persistence failed: ${err.message}`);
+		failed = eligible.map((w) => ({ ...w, error: err.message }));
+	}
+
+	// 3. Hardware writes: parallel across boards, sequential within a board.
+	if (failed.length === 0) {
+		const byDevice = new Map();
+		for (const w of eligible) {
+			if (!byDevice.has(w.devId)) byDevice.set(w.devId, []);
+			byDevice.get(w.devId).push(w);
+		}
+		await Promise.all(
+			[...byDevice.values()].map(async (list) => {
+				for (const w of list) {
+					try {
+						await modbusManager.enqueueHighPriority(
+							w.dev.ip,
+							w.dev.port,
+							async (client) => {
+								client.setID(w.dev.id);
+								await client.writeCoil(w.addr, !!w.value);
+							},
+						);
+						applied.push(w);
+					} catch (err) {
+						failed.push({ ...w, error: err.message });
+					}
+				}
+			}),
+		);
+	}
+
+	// 4. Rollback failed pins in outputStateCache and SQLite.
+	if (failed.length > 0) {
+		for (const f of failed) {
+			const st = outputStateCache[f.guiId];
+			if (st) {
+				st.setpoint = prevSetpoints.get(f.guiId) ?? 0;
+				st.pendingUntil = Date.now() + CONFIRMATION_GRACE_MS;
+			}
+		}
+		try {
+			await db.setDesiredStatesBatch(
+				failed.map((f) => ({
+					guiId: f.guiId,
+					value: prevSetpoints.get(f.guiId) ?? 0,
+				})),
+			);
+		} catch (err) {
+			log.error(`[Interlock] ${source} rollback persistence failed: ${err.message}`);
+		}
+		log.warn(
+			`[Interlock] ${source} rolled back ${failed.length} pin(s): ${failed.map((f) => `${f.tag} (${f.error})`).join(", ")}`,
+		);
+	}
+
+	// 5. Broadcast applied writes to the renderer.
+	if (applied.length > 0) {
+		sendToRenderer("manual:setpoints-updated", {
+			source,
+			updates: applied.map((w) => ({
+				guiId: w.guiId,
+				tag: w.tag,
+				value: w.value,
+				triggeredByRuleIds: w.triggeredByRuleIds,
+			})),
+		});
+		log.info(
+			`[Interlock] ${source} applied ${applied.length} write(s): ${applied.map((w) => `${w.tag}=${w.value}`).join(", ")}`,
+		);
+	}
+
+	return {
+		success: failed.length === 0,
+		applied: applied.map((w) => ({
+			guiId: w.guiId,
+			tag: w.tag,
+			value: w.value,
+			triggeredByRuleIds: w.triggeredByRuleIds,
+		})),
+		failed: failed.map((f) => ({
+			guiId: f.guiId,
+			tag: f.tag,
+			value: f.value,
+			error: f.error,
+		})),
+		offline,
+	};
+}
+
+/** O_TO_I evaluation over the di-* snapshot of one poll tick (plan §6.3). */
+async function runOutputInterlocks(updates) {
+	const diSnapshot = {};
+	for (const u of updates) {
+		if (typeof u.guiId === "string" && u.guiId.startsWith("di-")) {
+			diSnapshot[u.guiId] = u.processValue ? 1 : 0;
+		}
+	}
+	if (Object.keys(diSnapshot).length === 0) return;
+
+	const rules = await getCachedInterlockRules();
+	const evalRes = interlockEngine.evaluateOutputEdges(
+		diSnapshot,
+		rules,
+		getActiveHardwareVersion(),
+		{ expandIToI: interlockConfig.iToIEnabled },
+	);
+	for (const c of evalRes.conflicts) {
+		log.warn(
+			`[Interlock] conflict on ${c.tag}: kept ${c.keptValue}, dropped ${c.droppedValue} (rules ${c.winningRuleIds.join(",")} over ${c.droppedRuleIds.join(",")})`,
+		);
+	}
+	if (evalRes.writes.length === 0) return;
+	// Re-check: sequence may have started while rules were loading.
+	if (isSequenceActive) return;
+	await applyInterlockWrites(evalRes.writes, {
+		source: "O_TO_I",
+		edges: evalRes.edges,
+	});
+}
+
+/** I_TO_I evaluation for one manual switch toggle (plan §6.6 interlock:triggerInput). */
+async function triggerInputInterlockEvaluation(payload) {
+	const { guiId, tag, value, hardwareVersion } = payload || {};
+	const empty = { success: true, applied: [], failed: [], offline: [] };
+	if (!interlockConfig.iToIEnabled) return empty;
+	try {
+		const rules = await getCachedInterlockRules();
+		const hw =
+			hardwareVersion === "v2" || hardwareVersion === "v3"
+				? hardwareVersion
+				: getActiveHardwareVersion();
+		const evalRes = interlockEngine.evaluateInputChange(
+			guiId || tag,
+			value ? 1 : 0,
+			rules,
+			hw,
+		);
+		for (const c of evalRes.conflicts) {
+			log.warn(
+				`[Interlock] I->I conflict on ${c.tag}: kept ${c.keptValue}, dropped ${c.droppedValue}`,
+			);
+		}
+		if (evalRes.writes.length === 0) return empty;
+		return await applyInterlockWrites(evalRes.writes, { source: "I_TO_I" });
+	} catch (err) {
+		log.error(`[Interlock] triggerInput failed: ${err.message}`);
+		return { success: false, error: err.message, applied: [], failed: [], offline: [] };
+	}
+}
+
+async function buildInterlockConfigPayload() {
+	const rules = await getCachedInterlockRules();
+	const hw = getActiveHardwareVersion();
+	const active = rules.filter(
+		(r) =>
+			r.enabled && (r.hardware_version === "all" || r.hardware_version === hw),
+	);
+	return {
+		iToIEnabled: interlockConfig.iToIEnabled,
+		oToIEnabled: interlockConfig.oToIEnabled,
+		activeHardwareVersion: hw,
+		activeRuleCounts: {
+			iToI: active.filter((r) => r.rule_type === "I_TO_I").length,
+			oToI: active.filter((r) => r.rule_type === "O_TO_I").length,
+		},
+	};
+}
 const MAX_CONSECUTIVE_FAILS = 3;
 
 ipcMain.on("app:setActiveDashboard", (event, tabName) => {
@@ -375,6 +689,8 @@ async function scheduleTick() {
 						!conn.client ||
 						!conn.client.isOpen
 					) {
+						// Defense-in-depth: drop stale O->I baseline for an offline board (plan §6.2)
+						interlockEngine.clearDeviceBaseline(dev.id);
 						log.warn(`[Polling] ${key}: skipping — not connected`);
 						return;
 					}
@@ -602,6 +918,20 @@ async function scheduleTick() {
 			};
 		});
 
+		// O->I evaluation (plan §6.3): hard-suspended during sequences; manual dashboard only
+		if (
+			!isSequenceActive &&
+			interlockConfig.oToIEnabled &&
+			activeDashboard === "manual-dashboard-v2" &&
+			updates.length > 0
+		) {
+			try {
+				await runOutputInterlocks(updates);
+			} catch (err) {
+				log.error(`[Interlock] O_TO_I evaluation failed: ${err.message}`);
+			}
+		}
+
 		if (
 			mainWindow &&
 			!mainWindow.isDestroyed() &&
@@ -622,7 +952,12 @@ async function scheduleTick() {
 		 */
 		if (isPollingActive) {
 			const elapsed = Date.now() - tickStart;
-			const targetCadence = isSequenceActive ? 100 : 500;
+			const targetCadence = isSequenceActive
+				? SEQUENCE_POLL_MS
+				: interlockConfig.oToIEnabled &&
+						activeDashboard === "manual-dashboard-v2"
+					? FAST_POLL_MS
+					: NORMAL_POLL_MS;
 			const delay = Math.max(0, targetCadence - elapsed);
 			pollingTimer = setTimeout(scheduleTick, delay);
 		}
@@ -671,6 +1006,12 @@ function createWindow() {
 modbusManager.on("statusChanged", (statuses) => {
 	if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
 		mainWindow.webContents.send("network-update", statuses);
+	}
+	// Drop stale O->I baseline for any board that is no longer LIVE (plan §6.2)
+	for (const s of statuses || []) {
+		if (s && s.state !== "LIVE" && s.unitId !== undefined) {
+			interlockEngine.clearDeviceBaseline(s.unitId);
+		}
 	}
 });
 
@@ -1257,6 +1598,8 @@ ipcMain.handle("modbus:preemptWrite", async (event, { signal_id, value }) => {
 ipcMain.handle(
 	"modbus:directWrite",
 	async (event, { ip, port, fc, address, value, encoding, unitId }) => {
+		const rejected = rejectIfSequenceActive("modbus:directWrite");
+		if (rejected) return rejected;
 		log.info(
 			`[IPC] modbus:directWrite — ${ip}:${port} fc=${fc} addr=${address} value=${value} encoding=${encoding || "n/a"} unitId=${unitId || 1}`,
 		);
@@ -1336,6 +1679,8 @@ ipcMain.handle("db:getDesiredStates", async (event) => {
 });
 
 ipcMain.handle("db:setDesiredState", async (event, { guiId, value }) => {
+	const rejected = rejectIfSequenceActive("db:setDesiredState");
+	if (rejected) return rejected;
 	if (!outputStateCache[guiId]) {
 		outputStateCache[guiId] = {};
 	}
@@ -1351,6 +1696,8 @@ ipcMain.handle("db:setDesiredState", async (event, { guiId, value }) => {
 });
 
 ipcMain.handle("db:setDesiredStatesBatch", async (event, entries) => {
+	const rejected = rejectIfSequenceActive("db:setDesiredStatesBatch");
+	if (rejected) return rejected;
 	if (!Array.isArray(entries)) {
 		return { success: false, error: "entries must be an array" };
 	}
@@ -1375,6 +1722,8 @@ ipcMain.handle("db:setDesiredStatesBatch", async (event, entries) => {
 });
 
 ipcMain.handle("db:resetAllDesiredStates", async (event) => {
+	const rejected = rejectIfSequenceActive("db:resetAllDesiredStates");
+	if (rejected) return rejected;
 	const res = await db.resetAllDesiredStates();
 	if (res.success) {
 		const now = Date.now();
@@ -1487,6 +1836,8 @@ async function resolveProvenanceFallback() {
 }
 
 ipcMain.handle("db:resetManualDefaults", async (event, override) => {
+	const rejected = rejectIfSequenceActive("db:resetManualDefaults");
+	if (rejected) return rejected;
 	// Accepts a legacy hardwareVersion string or { hardwareVersion, locoType, auxConverter, dbrType }.
 	// Unspecified fields come from the active session (or last saved session in bench mode).
 	const opt =
@@ -1530,6 +1881,8 @@ ipcMain.handle("db:resetManualDefaults", async (event, override) => {
 	}
 
 	const res = await db.resetAllDesiredStates(overrides);
+	// Re-seed O->I baseline from physical state after manual defaults reset (plan §6.2)
+	if (res.success) interlockEngine.reseedBaseline(latestIndicatorState);
 	if (res.success) {
 		const now = Date.now();
 		const guiIds = new Set([
@@ -1782,6 +2135,7 @@ ipcMain.handle("sequence:start", async (event, sequenceId, runOptions = {}) => {
 	}
 
 	try {
+		lastRunDebugFreeze = !!runOptions.debugFreezeOnFailure;
 		const result = await sequenceRunner.start(seq, {
 			...runOptions,
 			hardwareVersion,
@@ -1825,6 +2179,129 @@ ipcMain.handle(
 		return getRedundantPartners(signalOrGuiId, hardwareVersion);
 	},
 );
+
+// --- Generic Interlocking Engine IPC (plan §6.6) ---
+ipcMain.handle("interlock:listRules", async (event, filter) => {
+	return await db.listInterlockRules(filter || undefined);
+});
+
+ipcMain.handle("interlock:saveRule", async (event, rule) => {
+	const res = await db.saveInterlockRule(rule);
+	invalidateInterlockRulesCache();
+	return res;
+});
+
+ipcMain.handle("interlock:deleteRule", async (event, id) => {
+	const ruleId = id && typeof id === "object" ? id.id : id;
+	const res = await db.deleteInterlockRule(ruleId);
+	invalidateInterlockRulesCache();
+	return res;
+});
+
+ipcMain.handle("interlock:toggleRule", async (event, payload) => {
+	const { id, enabled } = payload || {};
+	const res = await db.toggleInterlockRule(id, !!enabled);
+	invalidateInterlockRulesCache();
+	return res;
+});
+
+ipcMain.handle("interlock:resetDefaults", async () => {
+	const res = await db.resetInterlockRulesToDefaults();
+	invalidateInterlockRulesCache();
+	return res;
+});
+
+ipcMain.handle("interlock:exportRules", async () => {
+	try {
+		const exp = await db.exportInterlockRules();
+		const saveRes = await dialog.showSaveDialog(mainWindow, {
+			title: "Export Interlock Rules",
+			defaultPath: path.join(
+				app.getPath("documents"),
+				`MPCS_Interlock_Rules_${Date.now()}.json`,
+			),
+			filters: [{ name: "JSON Files", extensions: ["json"] }],
+		});
+		if (saveRes.canceled || !saveRes.filePath) {
+			return { success: false, canceled: true };
+		}
+		await fs.promises.writeFile(
+			saveRes.filePath,
+			JSON.stringify(exp.payload, null, 2),
+			"utf8",
+		);
+		log.info(
+			`[IPC] interlock:exportRules — ${exp.count} rule(s) written to ${saveRes.filePath}`,
+		);
+		return { success: true, filePath: saveRes.filePath, count: exp.count };
+	} catch (err) {
+		log.error(`[IPC] interlock:exportRules — FAILED: ${err.message}`);
+		return { success: false, error: err.message };
+	}
+});
+
+ipcMain.handle("interlock:importRules", async (event, options) => {
+	const opts = options && typeof options === "object" ? options : {};
+	const mode = opts.mode === "replace" ? "replace" : "merge";
+	try {
+		let payload = opts.jsonData;
+		if (payload === undefined || payload === null) {
+			let filePath = opts.filePath;
+			if (!filePath) {
+				const openRes = await dialog.showOpenDialog(mainWindow, {
+					title: "Import Interlock Rules",
+					defaultPath: app.getPath("documents"),
+					properties: ["openFile"],
+					filters: [{ name: "JSON Files", extensions: ["json"] }],
+				});
+				if (
+					openRes.canceled ||
+					!openRes.filePaths ||
+					openRes.filePaths.length === 0
+				) {
+					return { success: false, canceled: true };
+				}
+				filePath = openRes.filePaths[0];
+			}
+			payload = await fs.promises.readFile(filePath, "utf8");
+		}
+		const res = await db.importInterlockRules(payload, mode);
+		invalidateInterlockRulesCache();
+		return res;
+	} catch (err) {
+		log.error(`[IPC] interlock:importRules — FAILED: ${err.message}`);
+		return { success: false, error: err.message };
+	}
+});
+
+ipcMain.handle("interlock:getConfig", async () => {
+	return await buildInterlockConfigPayload();
+});
+
+ipcMain.handle("interlock:setConfig", async (event, patch) => {
+	const p = patch && typeof patch === "object" ? patch : {};
+	const wasO2I = interlockConfig.oToIEnabled;
+	if (typeof p.iToIEnabled === "boolean") {
+		interlockConfig.iToIEnabled = p.iToIEnabled;
+	}
+	if (typeof p.oToIEnabled === "boolean") {
+		interlockConfig.oToIEnabled = p.oToIEnabled;
+	}
+	// false -> true: seed baseline from physical state so enabling never fires a false edge (plan §6.2)
+	if (!wasO2I && interlockConfig.oToIEnabled) {
+		interlockEngine.reseedBaseline(latestIndicatorState);
+	}
+	log.info(
+		`[Interlock] config: iToI=${interlockConfig.iToIEnabled} oToI=${interlockConfig.oToIEnabled}`,
+	);
+	return { success: true, config: await buildInterlockConfigPayload() };
+});
+
+ipcMain.handle("interlock:triggerInput", async (event, payload) => {
+	const rejected = rejectIfSequenceActive("interlock:triggerInput");
+	if (rejected) return { ...rejected, applied: [], failed: [], offline: [] };
+	return await triggerInputInterlockEvaluation(payload);
+});
 
 ipcMain.handle("sequence:history", async (event, limit) => {
 	return await db.getSequenceRunHistory(limit || 50);
@@ -2353,6 +2830,7 @@ ipcMain.handle("session:save", async (event, payload) => {
 	}
 	activeSession = res.session;
 	sessionMode = SESSION_MODES.CONFIGURED;
+	interlockEngine.reseedBaseline(latestIndicatorState); // V2<->V3 switch never fires edges (plan §6.2)
 	log.info("[Session] Session configured and persisted");
 	await broadcastSessionUpdate();
 	return { success: true, session: res.session };
@@ -2365,6 +2843,7 @@ ipcMain.handle("session:enter-bench-mode", async () => {
 	}
 	sessionMode = SESSION_MODES.BENCH;
 	activeSession = null;
+	interlockEngine.reseedBaseline(latestIndicatorState);
 	log.info("[Session] Entered bench/calibration mode (no confirmed session)");
 	await broadcastSessionUpdate();
 	return { success: true, benchOnly: true };

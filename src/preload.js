@@ -58,6 +58,32 @@ contextBridge.exposeInMainWorld("api", {
 	resetManualDefaults: (hardwareVersion) =>
 		ipcRenderer.invoke("db:resetManualDefaults", hardwareVersion),
 
+	// Generic Interlocking Engine API (plan §6.6)
+	listInterlockRules: (filter) =>
+		ipcRenderer.invoke("interlock:listRules", filter),
+	saveInterlockRule: (rule) => ipcRenderer.invoke("interlock:saveRule", rule),
+	deleteInterlockRule: (id) => ipcRenderer.invoke("interlock:deleteRule", id),
+	toggleInterlockRule: (id, enabled) =>
+		ipcRenderer.invoke("interlock:toggleRule", { id, enabled }),
+	resetInterlockRulesToDefaults: () =>
+		ipcRenderer.invoke("interlock:resetDefaults"),
+	exportInterlockRules: () => ipcRenderer.invoke("interlock:exportRules"),
+	importInterlockRules: (options) =>
+		ipcRenderer.invoke("interlock:importRules", options),
+	getInterlockConfig: () => ipcRenderer.invoke("interlock:getConfig"),
+	setInterlockConfig: (patch) =>
+		ipcRenderer.invoke("interlock:setConfig", patch),
+	triggerInputInterlock: (payload) =>
+		ipcRenderer.invoke("interlock:triggerInput", payload),
+	onManualSetpointsUpdated: (callback) => {
+		ipcRenderer.removeAllListeners("manual:setpoints-updated");
+		ipcRenderer.on("manual:setpoints-updated", (event, data) => callback(data));
+	},
+	onInterlockConfigUpdated: (callback) => {
+		ipcRenderer.removeAllListeners("interlock:config-updated");
+		ipcRenderer.on("interlock:config-updated", (event, data) => callback(data));
+	},
+
 	modbusPreemptWrite: (signal_id, value) =>
 		ipcRenderer.invoke("modbus:preemptWrite", { signal_id, value }),
 	directWrite: (params) => ipcRenderer.invoke("modbus:directWrite", params),
