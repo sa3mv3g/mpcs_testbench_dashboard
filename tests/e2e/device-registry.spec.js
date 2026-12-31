@@ -18,9 +18,6 @@ test.describe("Device Registry E2E", () => {
 		window = await electronApp.firstWindow();
 		devicePage = new DeviceRegistryPage(window);
 
-		window.on("dialog", async (dialog) => {
-			await dialog.accept();
-		});
 	});
 
 	test.afterAll(async () => {

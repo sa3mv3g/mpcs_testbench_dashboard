@@ -68,6 +68,21 @@ function newProbe() {
  * iteratively correct the outer size by the measured inner-size error.
  */
 async function resizeTo(app, win, w, h) {
+	// createWindow enforces a 800x600 floor; lift it so 640x480 stress viewports can be
+	// reached, then restore the production floor so UI-07 keeps checking the real minimum.
+	await app.evaluate(({ BrowserWindow }) => {
+		BrowserWindow.getAllWindows()[0].setMinimumSize(0, 0);
+	});
+	try {
+		return await resizeToInner(app, win, w, h);
+	} finally {
+		await app.evaluate(({ BrowserWindow }) => {
+			BrowserWindow.getAllWindows()[0].setMinimumSize(800, 600);
+		});
+	}
+}
+
+async function resizeToInner(app, win, w, h) {
 	// Electron frame/DPI rounding can leave the inner viewport off by a pixel or two;
 	// accept a small tolerance and return the measured size for assertions.
 	const TOLERANCE = 2;
@@ -435,6 +450,19 @@ test.describe("Mid-Session Editing & Locking", () => {
 		await expect(win.locator("#modal-session-setup")).toBeHidden();
 		await expect(win.locator("#active-session-bar")).toContainText(newLoco);
 		await expect(win.locator("#modal-post-recording")).toContainText(newLoco);
+		expect(probe.pageErrors).toEqual([]);
+	});
+
+	test("stacked modal Escape closes only the topmost (#modal-session-setup), leaving #modal-post-recording open", async () => {
+		await expect(win.locator("#modal-post-recording")).toBeVisible();
+
+		await win.locator("#btn-post-rec-edit-session").click();
+		await expect(win.locator("#modal-session-setup")).toBeVisible();
+
+		await win.keyboard.press("Escape");
+
+		await expect(win.locator("#modal-session-setup")).toBeHidden();
+		await expect(win.locator("#modal-post-recording")).toBeVisible();
 		expect(probe.pageErrors).toEqual([]);
 	});
 });

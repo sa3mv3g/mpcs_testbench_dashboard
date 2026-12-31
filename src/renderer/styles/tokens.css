@@ -1,0 +1,164 @@
+/*
+ * tokens.css — sole owner of design tokens for the MPCS Testbench Dashboard renderer.
+ * Zero-build stylesheet (ADR 0004 / plans/ui-design-system-plan.md §2.1).
+ * Load order: tokens.css → base.css → components.css → views.css.
+ * Rule: application chrome MUST reference --* tokens. Hardware mimic and
+ * instrumentation tokens (--hw-*) are reserved for the skeuomorphic layer only.
+ */
+:root {
+  /* ── Brand Palette (AICS Industrial Navy) ────────────────────────── */
+  --color-brand-50:  #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-600: #004c99;
+  --color-brand-700: #003366; /* Primary brand anchor */
+  --color-brand-800: #002244; /* Hover */
+  --color-brand-900: #001833; /* Active */
+
+  /* ── Neutral Hierarchy (Slate) ───────────────────────────────────── */
+  --color-white:     #ffffff;
+  --color-slate-50:  #f8fafc; /* Input / subtle panel surface */
+  --color-slate-100: #f1f5f9; /* App canvas / table header */
+  --color-slate-200: #e2e8f0; /* Secondary fill / dividers */
+  --color-slate-300: #cbd5e1; /* Default borders */
+  --color-slate-400: #94a3b8; /* Input hover border / PENDING dot */
+  --color-slate-500: #64748b; /* Muted / empty-state text (4.67:1 on #fff) */
+  --color-slate-600: #475569; /* Secondary body text (7.58:1 on #fff) */
+  --color-slate-700: #334155; /* Strong labels / dark secondary btn */
+  --color-slate-800: #1e293b; /* Footer / status bar ready surface */
+  --color-slate-900: #0f172a; /* Primary text / dark terminal bg */
+
+  /* ── Semantic Status Palette (WCAG AA Verified) ──────────────────── */
+  /* Success / Positive / Export */
+  --color-success-50:  #ecfdf5;
+  --color-success-100: #d1fae5;
+  --color-success-300: #6ee7b7;
+  --color-success-600: #16a34a; /* Accent / border / ring only */
+  --color-success-700: #15803d; /* Button bg w/ white text (5.10:1) */
+  --color-success-800: #166534; /* Hover w/ white text (7.13:1) */
+  --color-success-900: #065f46; /* Dark text on success-100 (7.4:1) */
+
+  /* Warning / Caution / Mismatch / Pause */
+  --color-warning-50:  #fffbeb;
+  --color-warning-100: #fef3c7;
+  --color-warning-400: #fbbf24;
+  --color-warning-500: #f59e0b; /* Button bg w/ dark ink #0f172a (8.1:1) */
+  --color-warning-600: #d97706; /* Hover w/ dark ink (5.5:1) / MISMATCH dot */
+  --color-warning-700: #b45309; /* Active toggle bg w/ white text (5.05:1) */
+  --color-warning-800: #92400e; /* Text on warning-100 (6.3:1) */
+  --color-warning-900: #78350f; /* High-emphasis warning text (8.4:1) */
+
+  /* Danger / Critical / Emergency Stop / Terminal Fault */
+  --color-danger-50:   #fef2f2;
+  --color-danger-100:  #fee2e2;
+  --color-danger-200:  #fecaca;
+  --color-danger-600:  #dc2626; /* Button bg w/ white text (4.61:1) / FAULT dot */
+  --color-danger-700:  #b91c1c; /* Hover / status error bg (6.52:1) */
+  --color-danger-800:  #991b1b; /* Text on danger-50/100 (7.7:1) */
+
+  /* Info / Interactive Links / Active Telemetry */
+  --color-info-50:     #f0f9ff;
+  --color-info-100:    #e0f2fe;
+  --color-info-200:    #bae6fd;
+  --color-info-300:    #7dd3fc; /* Links on dark footer (9.8:1 on slate-800) */
+  --color-info-400:    #38bdf8; /* Terminal stdout on slate-900 (9.1:1) */
+  --color-info-600:    #0284c7; /* Progress / focus ring accent */
+  --color-info-700:    #0369a1; /* Links on white surface (5.83:1) */
+  --color-info-800:    #075985; /* Text on info-100 (6.8:1) */
+
+  /* Interlock / Hardware Feature Accent (Teal) */
+  --color-teal-50:     #f0fdfa;
+  --color-teal-700:    #0f766e; /* Active interlock toggle w/ white (5.38:1) */
+  --color-teal-800:    #115e59; /* Hover w/ white (7.4:1) */
+
+  /* Bidirectional Badge Accent (Violet) */
+  --color-violet-100:  #ede9fe;
+  --color-violet-800:  #5b21b6;
+
+  /* ── Hardware Boundary Tokens (skeuomorphic mimic & instrumentation only) ── */
+  /* Reserved for webaudio controls, LEDs, analog LCD readouts and legacy .number-display.
+     Never use these for application chrome. */
+  --hw-led-on:          #0f0;
+  --hw-led-off:         #555555;
+  --hw-lcd-bg:          #222222;
+  --hw-lcd-fg:          #0f0;
+  --hw-lockout-banner:  #ff0000;
+
+  /* ── Semantic Aliases ────────────────────────────────────────────── */
+  --bg-app:            var(--color-slate-100);
+  --bg-surface:        var(--color-white);
+  --bg-surface-subtle: var(--color-slate-50);
+  --bg-surface-muted:  var(--color-slate-200);
+  --bg-chrome-dark:    var(--color-slate-800);
+  --bg-terminal:       var(--color-slate-900);
+
+  --text-primary:      var(--color-slate-900);
+  --text-secondary:    var(--color-slate-600);
+  --text-muted:        var(--color-slate-500);
+  --text-on-dark:      var(--color-slate-50);
+  --text-link:         var(--color-info-700);
+  --text-link-on-dark: var(--color-info-300);
+
+  --border-default:    var(--color-slate-300);
+  --border-subtle:     var(--color-slate-200);
+  --border-strong:     var(--color-slate-400);
+
+  --focus-ring-color:  var(--color-info-600);
+  --focus-ring:        0 0 0 2px var(--color-white), 0 0 0 4px var(--focus-ring-color);
+
+  /* ── Typography ──────────────────────────────────────────────────── */
+  --font-sans:         "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  --font-mono:         "Consolas", "Cascadia Mono", "Courier New", monospace;
+
+  --text-2xs:          10px;
+  --text-xs:           11px;
+  --text-sm:           12px;
+  --text-base:         13px;
+  --text-md:           14px;
+  --text-lg:           16px;
+  --text-xl:           18px;
+  --text-2xl:          20px;
+
+  --leading-tight:     1.25;
+  --leading-normal:    1.45;
+  --leading-relaxed:   1.6;
+
+  /* ── Spacing Scale (4px Base Grid) ───────────────────────────────── */
+  --space-1:           4px;
+  --space-2:           8px;
+  --space-3:           12px;
+  --space-4:           16px;
+  --space-5:           20px;
+  --space-6:           24px;
+  --space-8:           32px;
+
+  /* ── Border Radius ───────────────────────────────────────────────── */
+  --radius-xs:         3px;
+  --radius-sm:         4px;
+  --radius-md:         6px;
+  --radius-lg:         8px;
+  --radius-pill:       9999px;
+
+  /* ── Elevation ───────────────────────────────────────────────────── */
+  --shadow-xs:         0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-sm:         0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md:         0 4px 12px rgba(15, 23, 42, 0.14);
+  --shadow-modal:      0 12px 32px rgba(15, 23, 42, 0.28);
+
+  /* ── Motion ──────────────────────────────────────────────────────── */
+  --transition-fast:   120ms ease;
+  --transition-base:   180ms ease;
+
+  /* ── Z-Index Scale ───────────────────────────────────────────────── */
+  --z-sticky:          10;
+  --z-lockout:         1000;
+  --z-footer:          2000;
+  --z-status-bar:      2001;
+  --z-notice:          2002;
+  --z-modal-base:      10000; /* ModalStack assigns 10000 + depth * 10 */
+
+  /* ── Shell Dimensions ────────────────────────────────────────────── */
+  --footer-height:     26px;
+  --status-bar-height: 35px;
+}

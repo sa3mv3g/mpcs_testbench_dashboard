@@ -67,7 +67,6 @@ test.describe("Correctness — single simulator", () => {
 			env: { ...process.env, MPCS_TEST_AUTO_SESSION: "1" },
 		});
 		window = await electronApp.firstWindow();
-		window.on("dialog", (d) => d.accept());
 
 		// Register the simulator as a device and connect
 		await window.evaluate(async () => {

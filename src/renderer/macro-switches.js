@@ -765,7 +765,7 @@
 			// Only offline failures
 			deps.showStatus(
 				`Macro "${plan.label}" — some devices offline, no writes attempted.`,
-				true,
+				{ type: "warning" },
 			);
 		}
 

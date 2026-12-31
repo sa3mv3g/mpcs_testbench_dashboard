@@ -9,6 +9,7 @@ const {
 	BASE_PORT,
 	NUM_BOARDS,
 } = require("../mpcs-8board-simulator");
+const { confirmAppDialog } = require("./helpers/dialog-helper");
 const {
 	DI_POS_TO_ADDR,
 	ANALOG_SIGNAL_ALIASES,
@@ -55,7 +56,6 @@ test.describe("Sequence Engine E2E Tests", () => {
 		});
 		window = await electronApp.firstWindow();
 		await window.waitForLoadState("domcontentloaded"); // Ensure DOM is loaded
-		window.on("dialog", (d) => d.accept()); // Auto-accept any dialogs
 		window.on("console", (msg) => console.log(msg.text())); // Capture console logs from the browser context
 
 		// Set a specific network interface for predictable discovery
@@ -848,8 +848,9 @@ test.describe("Sequence Engine E2E Tests", () => {
 				5000,
 			);
 
-			// Click Reset to Default (confirm() dialog is auto-accepted by beforeAll listener)
+			// Click Reset to Default, then confirm the in-app dialog
 			await window.locator("#btn-reset-desired").click();
+			await confirmAppDialog(window);
 
 			// Verify 1 EN (en_amp-1) did not lose its switch class, did not jump/collapse, and reset to 0 (OFF)
 			await waitFor(async () => {

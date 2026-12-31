@@ -974,6 +974,8 @@ function createWindow() {
 		title: "MPCS Testbench Dashboard",
 		width: 1200,
 		height: 800,
+		minWidth: 800,
+		minHeight: 600,
 		icon: iconPath,
 		autoHideMenuBar: true,
 		webPreferences: {

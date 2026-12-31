@@ -7,6 +7,7 @@ const {
 	NUM_BOARDS,
 } = require("../mpcs-8board-simulator");
 const MS = require("../../src/renderer/macro-switches");
+const { confirmAppDialog } = require("./helpers/dialog-helper");
 
 /**
  * Wait up to `timeout` ms for `predicate()` to return true.
@@ -92,7 +93,6 @@ test.describe("WAG-5 Latched Macro Switches E2E", () => {
 		});
 		await window.reload();
 		await window.waitForLoadState("domcontentloaded");
-		window.on("dialog", (d) => d.accept());
 
 		await window.waitForSelector("#network-interface-select");
 		await window.evaluate(async () => {
@@ -401,6 +401,7 @@ test.describe("WAG-5 Latched Macro Switches E2E", () => {
 		);
 
 		await window.locator("#btn-reset-desired").click();
+		await confirmAppDialog(window);
 		// Reset restores V2/V3 defaults; loco-wag5 I-80 is part of that default set
 		await expect(window.locator("#macro-loco-wag5")).toHaveAttribute(
 			"data-state",

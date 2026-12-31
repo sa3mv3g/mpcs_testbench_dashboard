@@ -7,6 +7,7 @@ const {
 	NUM_BOARDS,
 } = require("../mpcs-8board-simulator");
 const { resolveSignal } = require("../../src/sequence-engine/signal-map");
+const { confirmAppDialog } = require("./helpers/dialog-helper");
 
 /** Poll `predicate` until true or timeout. */
 async function waitFor(predicate, timeout = 10000, intervalMs = 200) {
@@ -78,7 +79,6 @@ test.describe("Generic Interlocking Engine E2E", () => {
 		});
 		await window.reload();
 		await window.waitForLoadState("domcontentloaded");
-		window.on("dialog", (d) => d.accept());
 
 		await window.waitForSelector("#network-interface-select");
 		await window.evaluate(async (maxBoards) => {
@@ -267,9 +267,11 @@ test.describe("Generic Interlocking Engine E2E", () => {
 		await window.locator("#btn-interlock-rules").click();
 		await expect(customRow).toBeVisible();
 		await customRow.locator("button", { hasText: "Delete" }).click();
+		await confirmAppDialog(window);
 		await expect(customRow).toHaveCount(0, { timeout: 5000 });
 
 		await window.locator("#btn-reset-interlock-rules").click();
+		await confirmAppDialog(window);
 		await expect
 			.poll(
 				async () =>

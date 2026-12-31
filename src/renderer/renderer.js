@@ -22,16 +22,36 @@ window.openTab = function (evt, tabName) {
 	evt.currentTarget.className += " active";
 };
 
-window.showStatus = function (message, isError = false) {
+/**
+ * Typed status notification (ADR 0004 §3.4).
+ * showStatus(msg, true)  → error   (legacy boolean)
+ * showStatus(msg, false) → info    (legacy boolean)
+ * showStatus(msg, { type: 'info'|'success'|'warning'|'error', durationMs })
+ */
+window.showStatus = function (message, optionsOrIsError = false) {
 	const bar = document.getElementById("bottom-status-bar");
 	if (!bar) return;
+	const opts =
+		typeof optionsOrIsError === "object" && optionsOrIsError !== null
+			? optionsOrIsError
+			: { type: optionsOrIsError ? "error" : "info" };
+	const type = ["info", "success", "warning", "error"].includes(opts.type) ? opts.type : "info";
+	const durationMs = opts.durationMs ?? (type === "error" ? 6000 : 4000);
 	bar.textContent = message;
-	bar.style.backgroundColor = isError ? "#dc3545" : "#333";
+	bar.title = String(message);
+	bar.dataset.statusType = type;
+	bar.classList.remove("status-info", "status-success", "status-warning", "status-error");
+	bar.classList.add(`status-${type}`);
+	bar.setAttribute("aria-live", type === "error" ? "assertive" : "polite");
 	clearTimeout(window.statusTimeout);
 	window.statusTimeout = setTimeout(() => {
 		bar.textContent = "Ready";
-		bar.style.backgroundColor = "#333";
-	}, 4000);
+		bar.title = "";
+		bar.dataset.statusType = "info";
+		bar.classList.remove("status-info", "status-success", "status-warning", "status-error");
+		bar.classList.add("status-info");
+		bar.setAttribute("aria-live", "polite");
+	}, durationMs);
 };
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -73,30 +93,25 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 	});
 
-	// --- About Modal Dialog Handling ---
-	const btnAboutDialog = document.getElementById("btn-about-dialog");
-	const modalAbout = document.getElementById("modal-about");
-	const btnCloseAboutModal = document.getElementById("btn-close-about-modal");
+// --- About Modal Dialog Handling (ModalStack, ADR 0004 §3.3) ---
+const btnAboutDialog = document.getElementById("btn-about-dialog");
+const modalAbout = document.getElementById("modal-about");
+const btnCloseAboutModal = document.getElementById("btn-close-about-modal");
 
-	if (btnAboutDialog && modalAbout) {
-		btnAboutDialog.addEventListener("click", () => {
-			modalAbout.style.display = "flex";
+if (btnAboutDialog && modalAbout) {
+	btnAboutDialog.addEventListener("click", () => {
+		window.ModalStack.open(modalAbout, {
+			triggerEl: btnAboutDialog,
+			initialFocus: btnCloseAboutModal,
 		});
-	}
+	});
+}
 
-	if (btnCloseAboutModal && modalAbout) {
-		btnCloseAboutModal.addEventListener("click", () => {
-			modalAbout.style.display = "none";
-		});
-	}
-
-	if (modalAbout) {
-		modalAbout.addEventListener("click", (e) => {
-			if (e.target === modalAbout) {
-				modalAbout.style.display = "none";
-			}
-		});
-	}
+if (btnCloseAboutModal && modalAbout) {
+	btnCloseAboutModal.addEventListener("click", () => {
+		window.ModalStack.close(modalAbout);
+	});
+}
 
 	// --- Startup Test Session State (plans/startup-session-setup-ux.md §6.2) ---
 	// Mirrors main-process session:get / session:updated payloads. Single source of truth
@@ -111,21 +126,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 	let isManualRecordingActive = false;
 
-	// Global ESC key to close open modals
-	document.addEventListener("keydown", (e) => {
-		if (e.key === "Escape") {
-			if (modalAbout && modalAbout.style.display === "flex") {
-				modalAbout.style.display = "none";
-			}
-			if (isSessionModalOpen()) {
-				handleSessionEscape();
-			}
-			const modalPost = document.getElementById("modal-post-recording");
-			if (modalPost && modalPost.style.display === "flex") {
-				modalPost.style.display = "none";
-			}
-		}
-	});
+	// Escape handling is centralized in ModalStack (ui-primitives.js). No per-modal global listeners here.
 
 	const controlsContainer = document.getElementById("controls-container");
 
@@ -149,6 +150,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 		);
 	}
 
+	function setNetworkStatus(text, stateClass) {
+		if (!statusText) return;
+		statusText.textContent = text;
+		statusText.className = `status-text status-${stateClass}`;
+	}
+
 	function syncCustomIpVisibility() {
 		if (!customInterfaceIpInput || !networkInterfaceSelect) return;
 		const isCustom = networkInterfaceSelect.value === CUSTOM_INTERFACE_VALUE;
@@ -157,7 +164,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			customInterfaceIpInput.value = DEFAULT_CUSTOM_INTERFACE_IP;
 		}
 		if (!isCustom) {
-			customInterfaceIpInput.style.borderColor = "#ccc";
+			customInterfaceIpInput.classList.remove("input-invalid");
 		}
 	}
 
@@ -194,7 +201,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	if (customInterfaceIpInput) {
 		customInterfaceIpInput.addEventListener("input", () => {
-			customInterfaceIpInput.style.borderColor = "#ccc";
+			customInterfaceIpInput.classList.remove("input-invalid");
 		});
 		customInterfaceIpInput.addEventListener("keydown", (e) => {
 			if (e.key === "Enter" && btnConnect && !btnConnect.disabled) {
@@ -215,20 +222,20 @@ document.addEventListener("DOMContentLoaded", async () => {
 				: "";
 			if (!customIp) {
 				if (customInterfaceIpInput) {
-					customInterfaceIpInput.style.borderColor = "#dc3545";
+					customInterfaceIpInput.classList.add("input-invalid");
 					customInterfaceIpInput.focus();
 				}
-				window.showStatus("Please enter a custom IP address", true);
+				window.showStatus("Please enter a custom IP address", { type: "error" });
 				return;
 			}
 			if (!isValidIpv4(customIp)) {
 				if (customInterfaceIpInput) {
-					customInterfaceIpInput.style.borderColor = "#dc3545";
+					customInterfaceIpInput.classList.add("input-invalid");
 					customInterfaceIpInput.focus();
 				}
 				window.showStatus(
 					"Please enter a valid IPv4 address (e.g., 192.168.1.10)",
-					true,
+					{ type: "error" },
 				);
 				return;
 			}
@@ -238,7 +245,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				? networkInterfaceSelect.value
 				: null;
 			if (!interfaceIp) {
-				window.showStatus("Please select a network interface", true);
+				window.showStatus("Please select a network interface", { type: "error" });
 				return;
 			}
 		}
@@ -246,8 +253,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		btnConnect.disabled = true;
 		if (networkInterfaceSelect) networkInterfaceSelect.disabled = true;
 		if (customInterfaceIpInput) customInterfaceIpInput.disabled = true;
-		statusText.textContent = "Discovering...";
-		statusText.style.color = "#17a2b8"; // Info color
+		setNetworkStatus("Discovering...", "discovering");
 
 		const res = await window.api.connectAllDevices(interfaceIp, {
 			isCustom: isCustomSelected,
@@ -256,11 +262,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 			btnConnect.style.display = "none";
 			if (networkInterfaceSelect) networkInterfaceSelect.style.display = "none";
 			if (customInterfaceIpInput) customInterfaceIpInput.style.display = "none";
-			btnDisconnect.style.display = "inline-block";
-			btnRefresh.style.display = "inline-block";
+			btnDisconnect.style.display = "inline-flex";
+			btnRefresh.style.display = "inline-flex";
 			btnConnect.disabled = false;
-			statusText.textContent = "Connected (Polling)";
-			statusText.style.color = "#28a745"; // Green
+			setNetworkStatus("Connected (Polling)", "connected");
 
 			// Refresh UI tables to show newly discovered IPs
 			if (typeof loadDevices === "function") loadDevices();
@@ -269,9 +274,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (typeof window.renderManualDashboard === "function")
 				window.renderManualDashboard();
 		} else {
-			statusText.textContent =
-				res && res.error ? `Error: ${res.error}` : "Error Connecting";
-			statusText.style.color = "#dc3545"; // Red
+			setNetworkStatus(
+				res && res.error ? `Error: ${res.error}` : "Error Connecting",
+				"error",
+			);
 			btnConnect.disabled = false;
 			if (networkInterfaceSelect) networkInterfaceSelect.disabled = false;
 			if (customInterfaceIpInput) customInterfaceIpInput.disabled = false;
@@ -284,7 +290,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if (res && res.success) {
 			btnDisconnect.style.display = "none";
 			btnRefresh.style.display = "none";
-			btnConnect.style.display = "inline-block";
+			btnConnect.style.display = "inline-flex";
 			if (networkInterfaceSelect) {
 				networkInterfaceSelect.style.display = "inline-block";
 				networkInterfaceSelect.disabled = false;
@@ -294,8 +300,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				syncCustomIpVisibility();
 			}
 			btnDisconnect.disabled = false;
-			statusText.textContent = "Disconnected";
-			statusText.style.color = "#dc3545";
+			setNetworkStatus("Disconnected", "disconnected");
 
 			// Refresh UI tables to show cleared IPs
 			if (typeof loadDevices === "function") loadDevices();
@@ -304,7 +309,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (typeof window.renderManualDashboard === "function")
 				window.renderManualDashboard();
 		} else {
-			statusText.textContent = "Error Disconnecting";
+			setNetworkStatus("Error Disconnecting", "error");
 			btnDisconnect.disabled = false;
 		}
 	});
@@ -341,12 +346,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 				liveDeviceStatusContainer.innerHTML = "";
 			}
 			const div = document.createElement("div");
-			div.style.display = "flex";
-			div.style.alignItems = "center";
-			div.style.fontSize = "12px";
-			div.style.marginRight = "10px";
+			div.className = "device-status-item";
 			div.innerHTML = `
-				<div style="width:10px; height:10px; border-radius:50%; background-color:#17a2b8; margin-right:5px;"></div>
+				<div class="device-status-dot device-status-dot--found"></div>
 				[Found] ${device.name} (${device.ip}:${device.port})
 			`;
 			liveDeviceStatusContainer.appendChild(div);
@@ -358,34 +360,31 @@ document.addEventListener("DOMContentLoaded", async () => {
 			liveDeviceStatusContainer.innerHTML = "";
 			if (!statuses || statuses.length === 0) {
 				liveDeviceStatusContainer.innerHTML =
-					"<span style='color:#666; font-size:12px;'>No devices registered</span>";
+					'<span class="device-status-empty">No devices registered</span>';
 				return;
 			}
 			statuses.forEach((s) => {
-				const color =
+				const dotVariant =
 					s.state === "LIVE"
-						? "#28a745"
+						? "live"
 						: s.state === "PROBATION"
-							? "#ffc107"
-							: "#dc3545";
+							? "probation"
+							: "offline";
 				const age = s.lastResponseAt
 					? ((Date.now() - s.lastResponseAt) / 1000).toFixed(1) + "s ago"
 					: "never";
 				const details = `[${s.state}] Age: ${age} | TOs: ${s.consecutiveTimeouts} | TIDs: ${s.tidMismatches} | BO: ${s.backoffIndex}`;
 
 				const label = s.error
-					? `Unit ${s.unitId} (${s.ip}:${s.port}) <span style="color:#dc3545;font-weight:bold;">[${s.error}]</span>`
+					? `Unit ${s.unitId} (${s.ip}:${s.port}) <span class="device-status-error">[${s.error}]</span>`
 					: `Unit ${s.unitId} (${s.ip}:${s.port})`;
 				const div = document.createElement("div");
-				div.style.display = "flex";
-				div.style.alignItems = "center";
-				div.style.fontSize = "12px";
-				div.style.marginRight = "10px";
+				div.className = "device-status-item";
 				// Show details on hover instead of alert popup
 				div.title = `${details} | Queue: ${s.queueDepth}`;
 				div.innerHTML = `
-					<div style="width:10px; height:10px; border-radius:50%; background-color:${color}; margin-right:5px;"></div>
-					<span style="cursor: help; text-decoration: underline dotted;">${label}</span>
+					<div class="device-status-dot device-status-dot--${dotVariant}"></div>
+					<span class="device-status-label">${label}</span>
 				`;
 				liveDeviceStatusContainer.appendChild(div);
 			});
@@ -478,39 +477,31 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if (overlay) overlay.style.display = locked ? "flex" : "none";
 	};
 
+	/** Sets a button's content to a bundled SVG icon plus a text label (state is carried by CSS classes). */
+	const setIconLabel = (btn, iconName, label) => {
+		btn.innerHTML = `${window.UiIcons.iconHtml(iconName, { size: 14 })}<span>${label}</span>`;
+	};
+
 	const updateManualInterlockButton = () => {
 		if (!btnManualInterlock) return;
-		if (isManualInterlockEnabled) {
-			btnManualInterlock.classList.add("active");
-			btnManualInterlock.textContent = "🔗 Redundant Interlock: ON";
-			btnManualInterlock.style.backgroundColor = "#0f766e";
-			btnManualInterlock.style.borderColor = "#115e59";
-			btnManualInterlock.style.color = "#fff";
-		} else {
-			btnManualInterlock.classList.remove("active");
-			btnManualInterlock.textContent = "🔓 Redundant Interlock: OFF";
-			btnManualInterlock.style.backgroundColor = "#e2e8f0";
-			btnManualInterlock.style.borderColor = "#cbd5e1";
-			btnManualInterlock.style.color = "#475569";
-		}
+		btnManualInterlock.classList.toggle("active", isManualInterlockEnabled);
+		btnManualInterlock.setAttribute("aria-pressed", String(isManualInterlockEnabled));
+		setIconLabel(
+			btnManualInterlock,
+			isManualInterlockEnabled ? "link" : "unlink",
+			isManualInterlockEnabled ? "Redundant Interlock: ON" : "Redundant Interlock: OFF",
+		);
 	};
 
 	const updateO2iInterlockButton = () => {
 		if (!btnO2iInterlock) return;
 		btnO2iInterlock.setAttribute("aria-pressed", String(isO2IInterlockEnabled));
-		if (isO2IInterlockEnabled) {
-			btnO2iInterlock.classList.add("active");
-			btnO2iInterlock.textContent = "⚡ Auto-Feedback (O→I): ON";
-			btnO2iInterlock.style.backgroundColor = "#b45309";
-			btnO2iInterlock.style.borderColor = "#92400e";
-			btnO2iInterlock.style.color = "#fff";
-		} else {
-			btnO2iInterlock.classList.remove("active");
-			btnO2iInterlock.textContent = "⚡ Auto-Feedback (O→I): OFF";
-			btnO2iInterlock.style.backgroundColor = "#e2e8f0";
-			btnO2iInterlock.style.borderColor = "#cbd5e1";
-			btnO2iInterlock.style.color = "#475569";
-		}
+		btnO2iInterlock.classList.toggle("active", isO2IInterlockEnabled);
+		setIconLabel(
+			btnO2iInterlock,
+			"zap",
+			isO2IInterlockEnabled ? "Auto-Feedback (O→I): ON" : "Auto-Feedback (O→I): OFF",
+		);
 	};
 
 	/** Pushes a partial config patch to Main; returns the authoritative config or null on failure. */
@@ -652,8 +643,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		const removeBtn = document.createElement("button");
 		removeBtn.type = "button";
-		removeBtn.className = "interlock-btn interlock-btn--danger";
-		removeBtn.textContent = "×";
+		removeBtn.className = "btn btn-icon btn-danger-outline";
+		removeBtn.innerHTML = window.UiIcons.iconHtml("x", { size: 12 });
+		removeBtn.setAttribute("aria-label", "Remove target");
 		removeBtn.title = "Remove target";
 		removeBtn.setAttribute("aria-label", "Remove target");
 		removeBtn.addEventListener("click", () => row.remove());
@@ -710,7 +702,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		fBidir.checked = !!(rule && rule.bidirectional);
 		fBidir.disabled = fType.value !== "I_TO_I";
 		if (fBidir.disabled) fBidir.checked = false;
-		fBidirWrap.style.opacity = fBidir.disabled ? "0.5" : "1";
+		fBidirWrap.classList.toggle("is-disabled", fBidir.disabled);
 		fNotes.value = rule ? rule.notes || "" : "";
 
 		fTargets.replaceChildren();
@@ -773,7 +765,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			closeRuleForm();
 			await refreshInterlockRules();
 			if (typeof window.showStatus === "function") {
-				window.showStatus(`Interlock rule "${name}" saved`);
+				window.showStatus(`Interlock rule "${name}" saved`, { type: "success" });
 			}
 		} catch (err) {
 			showFormError([`Save failed: ${err.message}`]);
@@ -841,7 +833,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				} catch (err) {
 					cb.checked = !cb.checked;
 					if (typeof window.showStatus === "function") {
-						window.showStatus(`Rule toggle failed: ${err.message}`, true);
+						window.showStatus(`Rule toggle failed: ${err.message}`, { type: "error" });
 					}
 				}
 			});
@@ -863,14 +855,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 			// Name & notes
 			const tdName = document.createElement("td");
 			const nameEl = document.createElement("div");
+			nameEl.className = "interlock-rule-name";
 			nameEl.textContent = rule.name;
-			nameEl.style.fontWeight = "600";
 			tdName.appendChild(nameEl);
 			if (rule.notes) {
 				const notesEl = document.createElement("div");
+				notesEl.className = "interlock-rule-notes";
 				notesEl.textContent = rule.notes;
-				notesEl.style.color = "#64748b";
-				notesEl.style.fontSize = "11px";
 				tdName.appendChild(notesEl);
 			}
 
@@ -901,22 +892,28 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const tdActions = document.createElement("td");
 			const btnEdit = document.createElement("button");
 			btnEdit.type = "button";
-			btnEdit.className = "interlock-btn";
+			btnEdit.className = "btn btn-sm btn-secondary";
 			btnEdit.textContent = "Edit";
 			btnEdit.addEventListener("click", () => openRuleForm(rule));
 			const btnDel = document.createElement("button");
 			btnDel.type = "button";
-			btnDel.className = "interlock-btn interlock-btn--danger";
+			btnDel.className = "btn btn-sm btn-danger-outline";
 			btnDel.textContent = "Delete";
 			btnDel.addEventListener("click", async () => {
-				if (!window.confirm(`Delete interlock rule "${rule.name}"?`)) return;
+				const ok = await window.UiPrimitives.confirm({
+					title: "Delete Interlock Rule",
+					message: `Delete interlock rule "${rule.name}"?`,
+					confirmText: "Delete Rule",
+					variant: "danger",
+				});
+				if (!ok) return;
 				try {
 					const res = await window.api.deleteInterlockRule(rule.id);
 					if (!res || !res.success) throw new Error((res && res.error) || "delete failed");
 					await refreshInterlockRules();
 				} catch (err) {
 					if (typeof window.showStatus === "function") {
-						window.showStatus(`Delete failed: ${err.message}`, true);
+						window.showStatus(`Delete failed: ${err.message}`, { type: "error" });
 					}
 				}
 			});
@@ -944,7 +941,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			interlockState.rules = Array.isArray(rules) ? rules : [];
 		} catch (err) {
 			if (typeof window.showStatus === "function") {
-				window.showStatus(`Failed to load interlock rules: ${err.message}`, true);
+				window.showStatus(`Failed to load interlock rules: ${err.message}`, { type: "error" });
 			}
 			return;
 		}
@@ -958,17 +955,28 @@ document.addEventListener("DOMContentLoaded", async () => {
 			interlockSpecPill.textContent = `Active Spec: MPCS ${getActiveManualHardwareVersion().toUpperCase()}`;
 		}
 		closeRuleForm();
-		modalInterlock.style.display = "flex";
+		window.ModalStack.open(modalInterlock, {
+			triggerEl: btnInterlockRules,
+			initialFocus: document.getElementById("btn-add-interlock-rule"),
+			// Sub-form closes first; only then does Escape dismiss the modal.
+			onEscape: () => {
+				if (formInterlock && formInterlock.style.display === "flex") {
+					closeRuleForm();
+					return true;
+				}
+				return false;
+			},
+		});
 		await refreshInterlockRules();
 	};
 
 	const closeInterlockModal = () => {
-		if (modalInterlock) modalInterlock.style.display = "none";
 		closeRuleForm();
+		if (modalInterlock) window.ModalStack.close(modalInterlock);
 	};
 
 	const isInterlockModalOpen = () =>
-		!!modalInterlock && modalInterlock.style.display === "flex";
+		!!modalInterlock && window.ModalStack.isOpen(modalInterlock);
 
 	/** One-time wiring + startup sync (plan §7.3 & §6.6). */
 	const initInterlockUi = async () => {
@@ -995,7 +1003,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				const cfg = await pushInterlockConfig({ oToIEnabled: next });
 				if (!cfg) {
 					if (typeof window.showStatus === "function") {
-						window.showStatus("Auto-Feedback (O→I) toggle failed: Main process unavailable", true);
+						window.showStatus("Auto-Feedback (O→I) toggle failed: Main process unavailable", { type: "error" });
 					}
 					return;
 				}
@@ -1015,14 +1023,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		// Rules Editor wiring
 		document.getElementById("btn-close-interlock-modal")?.addEventListener("click", closeInterlockModal);
 		document.getElementById("btn-done-interlock-modal")?.addEventListener("click", closeInterlockModal);
-		modalInterlock?.addEventListener("click", (e) => {
-			if (e.target === modalInterlock) closeInterlockModal();
-		});
-		document.addEventListener("keydown", (e) => {
-			if (e.key !== "Escape" || !isInterlockModalOpen()) return;
-			if (formInterlock && formInterlock.style.display === "flex") closeRuleForm();
-			else closeInterlockModal();
-		});
+		// Backdrop click and Escape are handled by ModalStack.
 
 		document.querySelectorAll("#modal-interlock-rules .interlock-tab").forEach((tab) => {
 			tab.addEventListener("click", () => {
@@ -1054,7 +1055,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			populateSourceOptions(fType.value, "");
 			fBidir.disabled = fType.value !== "I_TO_I";
 			if (fBidir.disabled) fBidir.checked = false;
-			fBidirWrap.style.opacity = fBidir.disabled ? "0.5" : "1";
+			fBidirWrap.classList.toggle("is-disabled", fBidir.disabled);
 		});
 		fEdge.addEventListener("change", updateFormTargetVisibility);
 
@@ -1063,49 +1064,64 @@ document.addEventListener("DOMContentLoaded", async () => {
 				const res = await window.api.exportInterlockRules();
 				if (!res || res.canceled) return;
 				if (res.success) {
-					window.showStatus(`Exported ${res.count} interlock rule(s)`);
+					window.showStatus(`Exported ${res.count} interlock rule(s)`, { type: "success" });
 				} else {
-					window.showStatus(`Export failed: ${res.error || "unknown error"}`, true);
+					window.showStatus(`Export failed: ${res.error || "unknown error"}`, { type: "error" });
 				}
 			} catch (err) {
-				window.showStatus(`Export failed: ${err.message}`, true);
+				window.showStatus(`Export failed: ${err.message}`, { type: "error" });
 			}
 		});
 
 		document.getElementById("btn-import-interlock-rules")?.addEventListener("click", async () => {
-			// Two-step prompt: OK = replace, Cancel = merge (Electron does not support window.prompt).
-			const replace = window.confirm(
-				"Import interlock rules from JSON.\n\nOK = REPLACE all existing rules.\nCancel = MERGE imported rules with existing rules.",
-			);
+			// 3-way choice: Merge / Replace All / Cancel (Cancel aborts without touching rules).
+			const mode = await window.UiPrimitives.choice({
+				title: "Import Interlock Rules",
+				message: "Choose how to apply the imported JSON rules:",
+				variant: "primary",
+				choices: [
+					{ id: "merge", label: "Merge with Existing", variant: "primary", testId: "interlock-import-merge" },
+					{ id: "replace", label: "Replace All Rules", variant: "danger", testId: "interlock-import-replace" },
+				],
+				cancelText: "Cancel",
+			});
+			if (!mode) return;
+			const replace = mode === "replace";
 			try {
-				const res = await window.api.importInterlockRules({ mode: replace ? "replace" : "merge" });
+				const res = await window.api.importInterlockRules({ mode });
 				if (!res || res.canceled) return;
 				if (res.success) {
-					window.showStatus(`Imported ${res.importedCount ?? 0} rule(s) (${replace ? "replace" : "merge"})`);
+					window.showStatus(`Imported ${res.importedCount ?? 0} rule(s) (${replace ? "replace" : "merge"})`, { type: "success" });
 					await refreshInterlockRules();
 				} else {
 					const detail = Array.isArray(res.errors)
 						? res.errors.slice(0, 3).map((e) => (typeof e === "string" ? e : e.error || JSON.stringify(e))).join("; ")
 						: res.error;
-					window.showStatus(`Import failed: ${detail || "unknown error"}`, true);
+					window.showStatus(`Import failed: ${detail || "unknown error"}`, { type: "error" });
 				}
 			} catch (err) {
-				window.showStatus(`Import failed: ${err.message}`, true);
+				window.showStatus(`Import failed: ${err.message}`, { type: "error" });
 			}
 		});
 
 		document.getElementById("btn-reset-interlock-rules")?.addEventListener("click", async () => {
-			if (!window.confirm("Reset all interlock rules to factory defaults? Custom rules will be deleted.")) return;
+			const ok = await window.UiPrimitives.confirm({
+				title: "Reset Interlock Rules",
+				message: "Reset all interlock rules to factory defaults? Custom rules will be deleted.",
+				confirmText: "Reset to Defaults",
+				variant: "danger",
+			});
+			if (!ok) return;
 			try {
 				const res = await window.api.resetInterlockRulesToDefaults();
 				if (res && res.success) {
-					window.showStatus(`Interlock rules reset to ${res.count} factory defaults`);
+					window.showStatus(`Interlock rules reset to ${res.count} factory defaults`, { type: "success" });
 					await refreshInterlockRules();
 				} else {
-					window.showStatus("Reset failed", true);
+					window.showStatus("Reset failed", { type: "error" });
 				}
 			} catch (err) {
-				window.showStatus(`Reset failed: ${err.message}`, true);
+				window.showStatus(`Reset failed: ${err.message}`, { type: "error" });
 			}
 		});
 
@@ -1219,13 +1235,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		const name = document.createElement("span");
 		name.className = "macro-name";
-		name.style.fontWeight = "600";
 		name.textContent = def.label;
 
 		const meta = document.createElement("span");
 		meta.className = "macro-meta";
-		meta.style.fontSize = "9px";
-		meta.style.color = "#64748b";
 		meta.textContent = `${Object.keys(def.onPins).length} pins`;
 
 		const pill = document.createElement("span");
@@ -1281,7 +1294,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const handleMacroClick = async (macroId) => {
 		if (!MS) return;
 		if (isMacroWriteInFlight) {
-			window.showStatus("A macro write is already in progress", true);
+			window.showStatus("A macro write is already in progress", { type: "error" });
 			return;
 		}
 		isMacroWriteInFlight = true;
@@ -1316,7 +1329,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				showStatus: (msg, isError) => window.showStatus(msg, isError),
 			});
 		} catch (err) {
-			window.showStatus(`Macro failed: ${err.message}`, true);
+			window.showStatus(`Macro failed: ${err.message}`, { type: "error" });
 		} finally {
 			isMacroWriteInFlight = false;
 			for (const b of macroButtons) b.classList.remove("is-busy");
@@ -1333,8 +1346,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if (btnToggleMacroPanel) {
 			btnToggleMacroPanel.setAttribute("aria-expanded", String(!collapsed));
 		}
-		const icon = document.getElementById("macro-panel-icon");
-		if (icon) icon.textContent = collapsed ? "▸" : "▾";
+		if (btnToggleMacroPanel) {
+			btnToggleMacroPanel.classList.toggle("is-collapsed", collapsed);
+		}
 		try {
 			localStorage.setItem(MACRO_COLLAPSE_KEY, String(collapsed));
 		} catch (e) {}
@@ -1366,7 +1380,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				if (!targetDev) {
 					window.showStatus(
 						`Cannot write: Device ${dev} is not configured or offline`,
-						true,
+						{ type: "error" },
 					);
 					setSwitchElementValue(e.target, prevVal);
 					return;
@@ -1390,7 +1404,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 						res && res.error
 							? res.error
 							: `Device ${dev} is offline or write failed`;
-					window.showStatus(`Cannot write: ${errMsg}`, true);
+					window.showStatus(`Cannot write: ${errMsg}`, { type: "error" });
 					setSwitchElementValue(e.target, prevVal);
 					return;
 				}
@@ -1418,12 +1432,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 							const tags = iRes.offline
 								.map((o) => `${o.tag} (Device ${o.devId})`)
 								.join(", ");
-							window.showStatus(`Interlock target offline: ${tags}`, true);
+							window.showStatus(`Interlock target offline: ${tags}`, { type: "error" });
 						} else if (iRes && iRes.failed && iRes.failed.length > 0) {
 							const msg = iRes.failed
 								.map((f) => `${f.tag}: ${f.error}`)
 								.join("; ");
-							window.showStatus(`Interlock target write failed: ${msg}`, true);
+							window.showStatus(`Interlock target write failed: ${msg}`, { type: "error" });
 						}
 					} catch (rdtErr) {
 						console.error("Interlock trigger error:", rdtErr);
@@ -1453,7 +1467,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (!targetDev) {
 				window.showStatus(
 					`Cannot write: Device ${dev} is not configured or offline`,
-					true,
+					{ type: "error" },
 				);
 				if (typeof e.target.setValue === "function") {
 					e.target.setValue(prevVal, false);
@@ -1478,7 +1492,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					res && res.error
 						? res.error
 						: `Device ${dev} is offline or write failed`;
-				window.showStatus(`Cannot write: ${errMsg}`, true);
+				window.showStatus(`Cannot write: ${errMsg}`, { type: "error" });
 				if (typeof e.target.setValue === "function") {
 					e.target.setValue(prevVal, false);
 				} else {
@@ -1647,16 +1661,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 				// Number Write
 				const input = document.createElement("input");
 				input.type = "number";
-				input.className = "number-display";
-				input.style.width = "100%";
+				input.className = "number-display v1-analog-input";
 				input.id = `ui-write-${signal.id}`;
 				input.value = "0.00";
 
 				const btn = document.createElement("button");
 				btn.textContent = "SET";
-				btn.style.marginTop = "2px";
-				btn.style.fontSize = "10px";
-				btn.style.padding = "1px 4px";
+				btn.type = "button";
+				btn.className = "btn btn-sm btn-secondary v1-set-btn";
 				btn.onclick = () =>
 					window.api.modbusPreemptWrite(signal.id, parseFloat(input.value));
 
@@ -1672,8 +1684,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				// Digital Write (Toggle)
 				const toggle = document.createElement("input");
 				toggle.type = "checkbox";
-				toggle.style.transform = "scale(1.2)";
-				toggle.style.margin = "5px";
+				toggle.className = "v1-toggle-checkbox";
 				toggle.id = `ui-write-${signal.id}`;
 				toggle.onchange = async (e) => {
 					const newVal = e.target.checked ? 1 : 0;
@@ -1746,7 +1757,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	const sessionReady = () => sessionState.configured && !!sessionState.active;
 
 	const isSessionModalOpen = () =>
-		!!modalSession && modalSession.style.display === "flex";
+		!!modalSession && window.ModalStack.isOpen(modalSession);
 
 	const getSessionProvenance = () => {
 		const s = sessionState.active || {};
@@ -1952,20 +1963,25 @@ document.addEventListener("DOMContentLoaded", async () => {
 		sessionTitle.textContent = isEditing
 			? "Edit Test Session"
 			: "MPCS Test Session Setup";
-		btnSessionSubmit.textContent = isEditing
-			? "💾 Save Session Changes"
-			: "▶ Start Testing Session";
+		btnSessionSubmit.innerHTML = `${window.UiIcons.iconHtml(isEditing ? "save" : "play", { size: 14 })}<span>${isEditing ? "Save Session Changes" : "Start Testing Session"}</span>`;
 		btnSessionBench.hidden = isEditing || useActive;
 		btnSessionCancel.hidden = mode === "startup";
 
 		syncSessionCardStates();
-		modalSession.style.display = "flex";
+		window.ModalStack.open(modalSession, {
+			dismissible: mode !== "startup",
+			onEscape: () => {
+				// Startup gate ignores Escape to prevent accidental unconfigured entry.
+				return sessionModalMode === "startup";
+			},
+			onClose: resetSessionModalState,
+		});
 		focusInitialSessionField();
 	}
 
-	function closeSessionModal() {
+	// Runs for every close path (ModalStack Escape, backdrop, close/submit buttons).
+	function resetSessionModalState() {
 		const wasEdit = sessionModalMode === "edit";
-		modalSession.style.display = "none";
 		sessionModalMode = null;
 		sessionPendingAction = null;
 		sessionEditPostRecordingId = null;
@@ -1973,6 +1989,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if (wasEdit && btnEditSession && !btnEditSession.disabled) {
 			btnEditSession.focus();
 		}
+	}
+
+	function closeSessionModal() {
+		window.ModalStack.close(modalSession);
 	}
 
 	function handleSessionEscape() {
@@ -2009,7 +2029,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		sessionBarChips.hidden = !s;
 		sessionBarBench.hidden = !!s;
 		if (btnEditSession) {
-			btnEditSession.textContent = s ? "✏️ Edit Session" : "⚙ Configure Session";
+			btnEditSession.innerHTML = `${window.UiIcons.iconHtml(s ? "edit" : "settings", { size: 14 })}<span>${s ? "Edit Session" : "Configure Session"}</span>`;
 			btnEditSession.classList.toggle("is-bench-cta", !s);
 		}
 		if (!s) return;
@@ -2070,7 +2090,25 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	function showSessionHwNotice(message) {
 		if (!sessionHwNotice) return;
-		sessionHwNotice.textContent = message;
+		if (!sessionHwNotice.querySelector(".session-hw-notice-text")) {
+			sessionHwNotice.innerHTML = "";
+			const text = document.createElement("span");
+			text.className = "session-hw-notice-text";
+			const dismiss = document.createElement("button");
+			dismiss.type = "button";
+			dismiss.className = "btn btn-icon btn-ghost session-hw-notice-dismiss";
+			dismiss.setAttribute("aria-label", "Dismiss notice");
+			dismiss.title = "Dismiss notice";
+			dismiss.innerHTML = window.UiIcons
+				? window.UiIcons.iconHtml("x", { size: 12 })
+				: "";
+			dismiss.addEventListener("click", () => {
+				clearTimeout(sessionHwNoticeTimer);
+				sessionHwNotice.hidden = true;
+			});
+			sessionHwNotice.append(text, dismiss);
+		}
+		sessionHwNotice.querySelector(".session-hw-notice-text").textContent = message;
 		sessionHwNotice.hidden = false;
 		clearTimeout(sessionHwNoticeTimer);
 		sessionHwNoticeTimer = setTimeout(() => {
@@ -2133,19 +2171,19 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (!res || !res.success) {
 				window.showStatus(
 					`Recording metadata update failed: ${(res && res.error) || "Unknown error"}`,
-					true,
+					{ type: "error" },
 				);
 				return;
 			}
 		} catch (err) {
-			window.showStatus(`Recording metadata update failed: ${err.message}`, true);
+			window.showStatus(`Recording metadata update failed: ${err.message}`, { type: "error" });
 			return;
 		}
 		if (currentExportSession && currentExportSession.id === recordingId) {
 			Object.assign(currentExportSession, metadata);
 			renderPostRecordingProvenance(currentExportSession);
 		}
-		window.showStatus("Recording provenance updated for export.");
+		window.showStatus("Recording provenance updated for export.", { type: "success" });
 	}
 
 	async function commitSavedSession({ session, prevActive, pendingAction, postRecordingId }) {
@@ -2189,7 +2227,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		applySessionUi();
 		if (sessionReady()) {
-			modalSession.style.display = "none";
+			window.ModalStack.close(modalSession);
 		} else {
 			openSessionModal({ mode: "startup" });
 		}
@@ -2373,7 +2411,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					isManualRecordingActive = true;
 					updateSessionLockState();
 					btnStartRecord.style.display = "none";
-					btnStopRecord.style.display = "inline-block";
+					btnStopRecord.style.display = "inline-flex";
 					recordingBanner.style.display = "inline-flex";
 					recordingTimerEl.textContent = "00:00:00";
 					recordingSampleCountEl.textContent = "(1 sample)";
@@ -2385,7 +2423,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 						res && res.error
 							? `Error: ${res.error}`
 							: "Failed to start recording",
-						true,
+						{ type: "error" },
 					);
 				}
 			});
@@ -2410,7 +2448,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (res && res.success && res.session) {
 				btnStopRecord.style.display = "none";
 				recordingBanner.style.display = "none";
-				btnStartRecord.style.display = "inline-block";
+				btnStartRecord.style.display = "inline-flex";
 				isManualRecordingActive = false;
 				updateSessionLockState();
 
@@ -2427,14 +2465,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 				renderPostRecordingProvenance(res.session);
 				postRecSamples.textContent = `${sampleCount} samples @ 1 Hz`;
 
-				modalPostRec.style.display = "flex";
+				window.ModalStack.open(modalPostRec, { triggerEl: btnStopRecord, initialFocus: btnExportSessionExcel });
 				window.showStatus(
 					`Recording stopped. Total ${sampleCount} samples recorded.`,
 				);
 			} else {
 				window.showStatus(
 					res && res.error ? `Error: ${res.error}` : "Failed to stop recording",
-					true,
+					{ type: "error" },
 				);
 			}
 		});
@@ -2453,7 +2491,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	if (btnCloseExportModal) {
 		btnCloseExportModal.addEventListener("click", () => {
-			modalPostRec.style.display = "none";
+			window.ModalStack.close(modalPostRec);
 		});
 	}
 
@@ -2466,7 +2504,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				(window.api && window.api.exportExcel);
 
 			if (!exportFn) {
-				window.showStatus("Excel export API is unavailable", true);
+				window.showStatus("Excel export API is unavailable", { type: "error" });
 				return;
 			}
 
@@ -2477,7 +2515,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			});
 
 			if (res && res.success) {
-				window.showStatus(`Excel report saved successfully to ${res.fileName}`);
+				window.showStatus(`Excel report saved successfully to ${res.fileName}`, { type: "success" });
 			} else if (res && res.canceled) {
 				window.showStatus("Save cancelled");
 			} else {
@@ -2485,7 +2523,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					res && res.error
 						? `Error: ${res.error}`
 						: "Failed to save Excel workbook",
-					true,
+					{ type: "error" },
 				);
 			}
 		});
@@ -2510,7 +2548,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					(window.api && window.api.exportExcel);
 
 				if (!exportFn) {
-					window.showStatus("Excel export API is unavailable", true);
+					window.showStatus("Excel export API is unavailable", { type: "error" });
 					return;
 				}
 
@@ -2520,7 +2558,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				});
 
 				if (res && res.success) {
-					window.showStatus(`Snapshot Excel workbook saved to ${res.fileName}`);
+					window.showStatus(`Snapshot Excel workbook saved to ${res.fileName}`, { type: "success" });
 				} else if (res && res.canceled) {
 					window.showStatus("Save cancelled");
 				} else {
@@ -2528,7 +2566,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 						res && res.error
 							? `Error: ${res.error}`
 							: "Failed to save Excel workbook",
-						true,
+						{ type: "error" },
 					);
 				}
 			});
@@ -2543,11 +2581,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const profileText = s
 				? `${s.hardware_version.toUpperCase()} • ${s.loco_type} • ${s.aux_converter} • ${s.dbr_type}`
 				: "V3 • WAG-5 • ARNO • Roof-Mounted (bench default — no session configured)";
-			if (
-				confirm(
-					`Reset Manual Dashboard to the active profile default state?\n\n${profileText}`,
-				)
-			) {
+			const confirmed = await window.UiPrimitives.confirm({
+				title: "Reset Manual Outputs to Default",
+				message: `Reset Manual Dashboard to the active profile default state?\n\n${profileText}`,
+				confirmText: "Reset Outputs",
+				variant: "warning",
+			});
+			if (confirmed) {
 				const res = await window.api.resetManualDefaults({
 					hardwareVersion: activeVersion,
 					locoType: s ? s.loco_type : undefined,
@@ -2557,7 +2597,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				if (!res || !res.success) {
 					window.showStatus(
 						`Reset to Default failed: ${res?.error || "Unknown error"}`,
-						true,
+						{ type: "error" },
 					);
 					return;
 				}
@@ -2684,17 +2724,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if (mode === "paused") {
 			btnPauseResumeSeq.disabled = false;
 			btnPauseResumeSeq.classList.add("is-paused");
-			btnPauseResumeSeq.innerHTML = "<span>▶</span> Resume";
+			btnPauseResumeSeq.innerHTML = `${window.UiIcons.iconHtml("play", { size: 14 })}<span>Resume</span>`;
 			btnPauseResumeSeq.title = "Resume paused sequence execution";
 		} else if (mode === "running") {
 			btnPauseResumeSeq.disabled = false;
 			btnPauseResumeSeq.classList.remove("is-paused");
-			btnPauseResumeSeq.innerHTML = "<span>⏸</span> Pause";
+			btnPauseResumeSeq.innerHTML = `${window.UiIcons.iconHtml("pause", { size: 14 })}<span>Pause</span>`;
 			btnPauseResumeSeq.title = "Pause sequence execution";
 		} else {
 			btnPauseResumeSeq.disabled = true;
 			btnPauseResumeSeq.classList.remove("is-paused");
-			btnPauseResumeSeq.innerHTML = "<span>⏸</span> Pause";
+			btnPauseResumeSeq.innerHTML = `${window.UiIcons.iconHtml("pause", { size: 14 })}<span>Pause</span>`;
 			btnPauseResumeSeq.title = "Pause or resume sequence execution";
 		}
 	};
@@ -2794,6 +2834,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 		}
 	};
 
+	const setSeqVerdictBadge = (text, variant) => {
+		if (!seqVerdictBadge) return;
+		seqVerdictBadge.textContent = text;
+		seqVerdictBadge.className = `seq-verdict-badge verdict-${variant}`;
+	};
+
 	const onSequenceSelectionChanged = async () => {
 		if (!seqSelect || !window.api || !window.api.getSequence) return;
 		const id = seqSelect.value;
@@ -2817,13 +2863,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 				steps.forEach((st, idx) => {
 					const tr = document.createElement("tr");
 					tr.id = `seq-step-row-${idx}`;
-					tr.style.borderBottom = "1px solid #f1f5f9";
 					tr.innerHTML = `
-						<td style="padding: 6px 8px; color: #64748b; font-weight: bold;">${idx + 1}</td>
-						<td style="padding: 6px 8px; font-weight: 500; color: #1e293b;">${st.name}</td>
-						<td style="padding: 6px 8px; text-align: center; color: #64748b; font-family: monospace;" id="seq-step-time-${idx}">-</td>
-						<td style="padding: 6px 8px; text-align: center;" id="seq-step-badge-${idx}">
-							<span style="background: #f1f5f9; color: #64748b; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">READY</span>
+						<td class="seq-cell-num tabular-nums">${idx + 1}</td>
+						<td class="seq-cell-name">${st.name}</td>
+						<td class="seq-cell-center seq-cell-mono" id="seq-step-time-${idx}">-</td>
+						<td class="seq-cell-center" id="seq-step-badge-${idx}">
+							<span class="seq-badge seq-badge--ready">READY</span>
 						</td>
 					`;
 					seqStepsTbody.appendChild(tr);
@@ -2831,10 +2876,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			}
 
 			// Reset verdict badge
-			if (seqVerdictBadge) {
-				seqVerdictBadge.textContent = "STANDBY";
-				seqVerdictBadge.style.backgroundColor = "#64748b";
-			}
+			setSeqVerdictBadge("STANDBY", "standby");
 			if (seqStatusText) {
 				seqStatusText.textContent = `Ready to execute "${seq.name}". Click Run Sequence.`;
 			}
@@ -2852,25 +2894,19 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const runs = await window.api.getSequenceHistory(20);
 			seqHistoryTbody.innerHTML = "";
 			if (!runs || runs.length === 0) {
-				seqHistoryTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: #94a3b8; padding: 18px;">No test history recorded yet</td></tr>`;
+				seqHistoryTbody.innerHTML =
+					'<tr><td colspan="7" class="seq-empty-cell">No test history recorded yet</td></tr>';
 				return;
 			}
 
 			runs.forEach((r) => {
 				const tr = document.createElement("tr");
-				tr.style.borderBottom = "1px solid #f1f5f9";
-				const statusColor =
+				const statusKey =
 					r.status === "PASS"
-						? "#16a34a"
+						? "pass"
 						: r.status === "FAIL"
-							? "#dc2626"
-							: "#f59e0b";
-				const statusBg =
-					r.status === "PASS"
-						? "#dcfce7"
-						: r.status === "FAIL"
-							? "#fee2e2"
-							: "#fef3c7";
+							? "fail"
+							: "aborted";
 				const dateStr = r.started_at
 					? r.started_at.replace("T", " ").substring(0, 19)
 					: "-";
@@ -2879,15 +2915,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 					: "-";
 
 				tr.innerHTML = `
-					<td style="padding: 6px 8px; font-weight: bold; color: #64748b;">#${r.id}</td>
-					<td style="padding: 6px 8px; font-weight: 500; color: #0f172a;">${r.sequence_name} (${r.sequence_id})</td>
-					<td style="padding: 6px 8px; text-align: center; font-size: 11px; text-transform: uppercase; color: #475569;">${r.test_type}</td>
-					<td style="padding: 6px 8px; text-align: center;">
-						<span style="background: ${statusBg}; color: ${statusColor}; font-weight: bold; padding: 2px 8px; border-radius: 4px; font-size: 11px;">${r.status}</span>
+					<td class="seq-cell-num tabular-nums">#${r.id}</td>
+					<td class="seq-cell-name">${r.sequence_name} (${r.sequence_id})</td>
+					<td class="seq-cell-type">${r.test_type}</td>
+					<td class="seq-cell-center">
+						<span class="seq-badge seq-badge--${statusKey}">${r.status}</span>
 					</td>
-					<td style="padding: 6px 8px; font-family: monospace; font-size: 11px; color: #475569;">${dateStr}</td>
-					<td style="padding: 6px 8px; text-align: center; font-family: monospace;">${durStr}</td>
-					<td style="padding: 6px 8px; text-align: center; color: #64748b;">${r.passed_steps || 0}/${r.total_steps || 0}</td>
+					<td class="seq-cell-mono">${dateStr}</td>
+					<td class="seq-cell-center seq-cell-mono">${durStr}</td>
+					<td class="seq-cell-center seq-cell-muted tabular-nums">${r.passed_steps || 0}/${r.total_steps || 0}</td>
 				`;
 				seqHistoryTbody.appendChild(tr);
 			});
@@ -2940,13 +2976,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 						seqStatusText.textContent = `Custom sequence import failed: ${errMsg}`;
 					}
 					if (typeof window.showStatus === "function") {
-						window.showStatus(`Import failed: ${errMsg}`, true);
+						window.showStatus(`Import failed: ${errMsg}`, { type: "error" });
 					}
 				}
 			} catch (err) {
 				appendSeqLog(`[ERROR] Custom sequence import error: ${err.message}`);
 				if (typeof window.showStatus === "function") {
-					window.showStatus(`Import error: ${err.message}`, true);
+					window.showStatus(`Import error: ${err.message}`, { type: "error" });
 				}
 			} finally {
 				btnImportCustomSeq.disabled = false;
@@ -2957,7 +2993,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (btnStartSeq) {
 		btnStartSeq.addEventListener("click", () => {
 			if (!seqSelect || !seqSelect.value) {
-				window.showStatus("Please select a test recipe to run.", true);
+				window.showStatus("Please select a test recipe to run.", { type: "error" });
 				return;
 			}
 			// Gate: session setup is required before running sequences (plans §3.5).
@@ -2975,6 +3011,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (!hardwareVersion) {
 				window.showStatus(
 					"MPCS session is not configured. Start a test session first.",
+					{ type: "warning" },
 				);
 				return;
 			}
@@ -2994,7 +3031,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				btnStopSeq.style.display = "inline-flex";
 				btnStopSeq.disabled = false;
 			}
-			if (seqActiveBadge) seqActiveBadge.style.display = "inline-block";
+			if (seqActiveBadge) seqActiveBadge.style.display = "inline-flex";
 			if (btnExportSeqExcel) btnExportSeqExcel.style.display = "none";
 
 			seqStartTime = Date.now();
@@ -3133,10 +3170,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				btnStopSeq.style.display = "inline-flex";
 				btnStopSeq.disabled = false;
 			}
-			if (seqVerdictBadge) {
-				seqVerdictBadge.textContent = "RUNNING";
-				seqVerdictBadge.style.backgroundColor = "#0284c7";
-			}
+			setSeqVerdictBadge("RUNNING", "running");
 			if (seqStatusText) {
 				seqStatusText.textContent = `Running ${data.sequenceName}...`;
 			}
@@ -3159,10 +3193,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 					btnStopSeq.style.display = "inline-flex";
 					btnStopSeq.disabled = false;
 				}
-				if (seqVerdictBadge) {
-					seqVerdictBadge.textContent = "PAUSED";
-					seqVerdictBadge.style.backgroundColor = "#d97706";
-				}
+				setSeqVerdictBadge("PAUSED", "paused");
 				if (seqStatusText) {
 					seqStatusText.textContent = `Paused: ${msg}`;
 				}
@@ -3172,10 +3203,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				hidePauseBanner();
 				if (isSeqRunning) {
 					setPauseButtonState("running");
-					if (seqVerdictBadge) {
-						seqVerdictBadge.textContent = "RUNNING";
-						seqVerdictBadge.style.backgroundColor = "#0284c7";
-					}
+					setSeqVerdictBadge("RUNNING", "running");
 					if (seqStatusText) {
 						seqStatusText.textContent = "Resumed execution...";
 					}
@@ -3196,10 +3224,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				btnStopSeq.style.display = "inline-flex";
 				btnStopSeq.disabled = false;
 			}
-			if (seqVerdictBadge) {
-				seqVerdictBadge.textContent = "PAUSED";
-				seqVerdictBadge.style.backgroundColor = "#d97706";
-			}
+			setSeqVerdictBadge("PAUSED", "paused");
 			if (seqStatusText) {
 				seqStatusText.textContent = `Paused: ${msg}`;
 			}
@@ -3215,10 +3240,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				setPauseButtonState("running");
 			}
 			hidePauseBanner();
-			if (seqVerdictBadge) {
-				seqVerdictBadge.textContent = "RUNNING";
-				seqVerdictBadge.style.backgroundColor = "#0284c7";
-			}
+			setSeqVerdictBadge("RUNNING", "running");
 			if (seqStatusText) {
 				const stepLabel = data && data.stepName ? ` — ${data.stepName}` : "";
 				seqStatusText.textContent = `Resumed execution${stepLabel}...`;
@@ -3246,12 +3268,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const rowEl = document.getElementById(`seq-step-row-${stepIndex}`);
 
 			if (rowEl) {
+				rowEl.classList.remove(
+					"seq-step-row--running",
+					"seq-step-row--pass",
+					"seq-step-row--fail",
+				);
 				if (status === "RUNNING") {
-					rowEl.style.backgroundColor = "#fef9c3";
+					rowEl.classList.add("seq-step-row--running");
 				} else if (status === "PASS") {
-					rowEl.style.backgroundColor = "#f0fdf4";
+					rowEl.classList.add("seq-step-row--pass");
 				} else if (status === "FAIL") {
-					rowEl.style.backgroundColor = "#fef2f2";
+					rowEl.classList.add("seq-step-row--fail");
 				}
 			}
 
@@ -3261,11 +3288,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 			if (badgeEl) {
 				if (status === "RUNNING") {
-					badgeEl.innerHTML = `<span style="background: #fef08a; color: #854d0e; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">RUNNING</span>`;
+					badgeEl.innerHTML =
+						'<span class="seq-badge seq-badge--running">RUNNING</span>';
 				} else if (status === "PASS") {
-					badgeEl.innerHTML = `<span style="background: #bbf7d0; color: #166534; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;">PASS</span>`;
+					badgeEl.innerHTML =
+						'<span class="seq-badge seq-badge--pass">PASS</span>';
 				} else if (status === "FAIL") {
-					badgeEl.innerHTML = `<span style="background: #fecaca; color: #991b1b; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: bold;" title="${error || ""}">FAIL</span>`;
+					badgeEl.innerHTML = `<span class="seq-badge seq-badge--fail" title="${error || ""}">FAIL</span>`;
 				}
 			}
 		});
@@ -3306,15 +3335,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 			lastFinishedRunId = data.runId;
 
-			if (seqVerdictBadge) {
-				seqVerdictBadge.textContent = data.status;
-				seqVerdictBadge.style.backgroundColor =
-					data.status === "PASS"
-						? "#16a34a"
-						: data.status === "FAIL"
-							? "#dc2626"
-							: "#f59e0b";
-			}
+			setSeqVerdictBadge(
+				data.status,
+				data.status === "PASS"
+					? "pass"
+					: data.status === "FAIL"
+						? "fail"
+						: "aborted",
+			);
 
 			if (seqStatusText) {
 				if (data.status === "PASS") {
@@ -3337,7 +3365,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	if (btnExportSeqExcel) {
 		btnExportSeqExcel.addEventListener("click", async () => {
 			if (!lastFinishedRunId) {
-				alert("No test run available to export.");
+				window.showStatus("No test run available to export.", { type: "warning" });
 				return;
 			}
 			btnExportSeqExcel.disabled = true;
@@ -3346,15 +3374,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 				const res =
 					await window.api.exportSequenceCertificate(lastFinishedRunId);
 				if (res && res.success) {
-					window.showStatus(`Test certificate exported: ${res.filePath}`);
+					window.showStatus(`Test certificate exported: ${res.filePath}`, { type: "success" });
 				} else if (res && !res.canceled) {
-					window.showStatus(`Export failed: ${res.error}`, true);
+					window.showStatus(`Export failed: ${res.error}`, { type: "error" });
 				}
 			} catch (err) {
-				window.showStatus(`Export error: ${err.message}`, true);
+				window.showStatus(`Export error: ${err.message}`, { type: "error" });
 			} finally {
 				btnExportSeqExcel.disabled = false;
-				btnExportSeqExcel.textContent = "📊 Export Test Certificate (.xlsx)";
+				btnExportSeqExcel.innerHTML = `${window.UiIcons.iconHtml("file-spreadsheet", { size: 14 })}<span>Export Test Certificate (.xlsx)</span>`;
 			}
 		});
 	}
@@ -3389,12 +3417,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 				<td>${r.description}</td>
 				<td id="raw-val-${r.id}">--</td>
 				<td>
-					${r.type === "coil" || r.type === "holding" ? `<input type="text" id="raw-input-${r.id}" style="width:50px" placeholder="val"/> <button onclick="writeRawRegister(${r.id}, '${r.type}', ${r.address})">W</button>` : "ReadOnly"}
+					${r.type === "coil" || r.type === "holding" ? `<input type="text" id="raw-input-${r.id}" class="form-control raw-write-input" placeholder="val"/> <button type="button" class="btn btn-sm btn-primary" onclick="writeRawRegister(${r.id}, '${r.type}', ${r.address})">${window.UiIcons.iconHtml("upload", { size: 12 })}<span>Write</span></button>` : "ReadOnly"}
 				</td>
 				<td>
-					<button onclick="readRawRegister(${r.id}, '${r.type}', ${r.address})">Read</button>
-					<button onclick="editRawRegister(${r.id}, '${r.type}', ${r.address}, '${r.description}')">Edit</button>
-					<button onclick="deleteRawRegister(${r.id})">Del</button>
+					<button type="button" class="btn btn-sm btn-secondary" onclick="readRawRegister(${r.id}, '${r.type}', ${r.address})">Read</button>
+					<button type="button" class="btn btn-sm btn-secondary" onclick="editRawRegister(${r.id}, '${r.type}', ${r.address}, '${r.description}')">Edit</button>
+					<button type="button" class="btn btn-sm btn-danger-outline" onclick="deleteRawRegister(${r.id})">Del</button>
 				</td>
 			`;
 			tr.addEventListener("click", () => {
@@ -3410,7 +3438,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	window.readRawRegister = async (regId, type, address) => {
-		if (!currentRawDevIp) return window.showStatus("Select device first");
+		if (!currentRawDevIp) return window.showStatus("Select device first", { type: "warning" });
 		const res = await window.api.readRawRegister({
 			deviceIp: currentRawDevIp,
 			port: currentRawDevPort,
@@ -3420,14 +3448,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if (res.success) {
 			document.getElementById(`raw-val-${regId}`).textContent = res.value;
 		} else {
-			window.showStatus("Read Error: " + res.error, true);
+			window.showStatus("Read Error: " + res.error, { type: "error" });
 		}
 	};
 
 	window.writeRawRegister = async (regId, type, address) => {
-		if (!currentRawDevIp) return window.showStatus("Select device first");
+		if (!currentRawDevIp) return window.showStatus("Select device first", { type: "warning" });
 		const valStr = document.getElementById(`raw-input-${regId}`).value;
-		if (!valStr) return window.showStatus("Enter value to write");
+		if (!valStr) return window.showStatus("Enter value to write", { type: "warning" });
 
 		const res = await window.api.writeRegister({
 			deviceIp: currentRawDevIp,
@@ -3436,8 +3464,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 			value: parseFloat(valStr),
 			type,
 		});
-		if (res.success) window.showStatus("Write successful");
-		else window.showStatus("Write Error: " + res.error, true);
+		if (res.success) window.showStatus("Write successful", { type: "success" });
+		else window.showStatus("Write Error: " + res.error, { type: "error" });
 	};
 
 	window.editRawRegister = (id, type, address, desc) => {
@@ -3448,7 +3476,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	window.deleteRawRegister = async (id) => {
-		if (confirm("Delete register?")) {
+		const ok = await window.UiPrimitives.confirm({
+			title: "Delete Raw Register",
+			message: "Delete this raw Modbus register definition?",
+			confirmText: "Delete",
+			variant: "danger",
+		});
+		if (ok) {
 			const devId = parseInt(document.getElementById("raw-dev-id").value, 10);
 			await window.api.deleteDeviceRegister(id);
 			if (devId) loadRawRegisters(devId);
@@ -3460,7 +3494,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		.addEventListener("click", async () => {
 			const devId = parseInt(document.getElementById("raw-dev-id").value, 10);
 			if (!devId)
-				return window.showStatus("Select a device from the left panel first.");
+				return window.showStatus("Select a device from the left panel first.", { type: "warning" });
 
 			const id = document.getElementById("raw-reg-id").value;
 			const address = parseInt(
@@ -3471,6 +3505,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (isNaN(address) || address < 0 || address > 49999)
 				return window.showStatus(
 					"Protocol Address must be between 0 and 49999.",
+					{ type: "error" },
 				);
 
 			const reg = {
@@ -3488,7 +3523,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				document.getElementById("btn-clear-raw-reg").click();
 				loadRawRegisters(devId);
 			} else {
-				window.showStatus("Error saving: " + res.error, true);
+				window.showStatus("Error saving: " + res.error, { type: "error" });
 			}
 		});
 
@@ -3520,8 +3555,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 				<td>${dev.ip}</td>
 				<td>${dev.port}</td>
 				<td>
-					<button class="action-btn" onclick="editDevice(${dev.id}, '${dev.display_name}', '${dev.ip}', ${dev.port}, ${dev.key1}, ${dev.key2})">Edit</button>
-					<button class="action-btn" onclick="deleteDevice(${dev.id})">Delete</button>
+					<button type="button" class="btn btn-sm btn-secondary" onclick="editDevice(${dev.id}, '${dev.display_name}', '${dev.ip}', ${dev.port}, ${dev.key1}, ${dev.key2})">Edit</button>
+					<button type="button" class="btn btn-sm btn-danger-outline" onclick="deleteDevice(${dev.id})">Delete</button>
 				</td>
 			`;
 			tr.addEventListener("click", () => {
@@ -3536,10 +3571,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 			// Raw Registers Selection List
 			const li = document.createElement("li");
-			li.style.marginBottom = "8px";
+			li.className = "raw-dev-item";
 			li.innerHTML = `
-				${dev.display_name} 
-				<button class="action-btn" onclick="selectDeviceForRaw(${dev.id}, '${dev.display_name}', '${dev.ip}', ${dev.port})">Select</button>
+				<span>${dev.display_name}</span>
+				<button type="button" class="btn btn-sm btn-primary" onclick="selectDeviceForRaw(${dev.id}, '${dev.display_name}', '${dev.ip}', ${dev.port})">Select</button>
 			`;
 			ulRaw.appendChild(li);
 
@@ -3564,10 +3599,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	window.deleteDevice = async (id) => {
-		if (confirm("Are you sure you want to delete this device?")) {
+		const ok = await window.UiPrimitives.confirm({
+			title: "Delete Device",
+			message: "Delete this device and all cascaded signal mappings?",
+			confirmText: "Delete Device",
+			variant: "danger",
+		});
+		if (ok) {
 			const res = await window.api.deleteDevice(id);
 			if (res.success) loadDevices();
-			else window.showStatus("Error deleting device: " + res.error, true);
+			else window.showStatus("Error deleting device: " + res.error, { type: "error" });
 		}
 	};
 
@@ -3586,10 +3627,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 			if (!isNaN(key1) && (key1 < 0 || key1 > 65535))
 				return window.showStatus(
 					"Key 1 Value must be a valid 16-bit hex value.",
+					{ type: "error" },
 				);
 			if (!isNaN(key2) && (key2 < 0 || key2 > 65535))
 				return window.showStatus(
 					"Key 2 Value must be a valid 16-bit hex value.",
+					{ type: "error" },
 				);
 
 			const device = {
@@ -3607,7 +3650,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				document.getElementById("btn-clear-form").click();
 				loadDevices();
 			} else {
-				window.showStatus("Error saving device: " + res.error, true);
+				window.showStatus("Error saving device: " + res.error, { type: "error" });
 			}
 		});
 
@@ -3684,8 +3727,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 				<td>${sig.encoding}</td>
 				<td>R:${sig.read_register}, S:${sig.cal_scale_reg}, O:${sig.cal_offset_reg}, D:${sig.cal_deadzone_reg}</td>
 				<td>
-					<button onclick="editSignal(${sig.id}, '${sig.label}', '${sig.type}', ${sig.device_id}, ${sig.read_reg_id}, '${sig.encoding}', ${sig.cal_scale_reg_id}, ${sig.cal_offset_reg_id}, ${sig.cal_deadzone_reg_id})">Edit</button>
-					<button onclick="deleteSignal(${sig.id})">Del</button>
+					<button type="button" class="btn btn-sm btn-secondary" onclick="editSignal(${sig.id}, '${sig.label}', '${sig.type}', ${sig.device_id}, ${sig.read_reg_id}, '${sig.encoding}', ${sig.cal_scale_reg_id}, ${sig.cal_offset_reg_id}, ${sig.cal_deadzone_reg_id})">Edit</button>
+					<button type="button" class="btn btn-sm btn-danger-outline" onclick="deleteSignal(${sig.id})">Del</button>
 				</td>
 			`;
 			trMap.addEventListener("click", () => {
@@ -3705,7 +3748,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				<td>${sig.label}</td>
 				<td>${sig.device_id}</td>
 				<td>
-					<button onclick="selectForCal(${sig.id}, '${sig.label}', '${sig.encoding}')" style="background:#007bff;color:white;">Select</button>
+					<button type="button" class="btn btn-sm btn-primary" onclick="selectForCal(${sig.id}, '${sig.label}', '${sig.encoding}')">Select</button>
 				</td>
 			`;
 			trCal.addEventListener("click", () => {
@@ -3753,7 +3796,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 	};
 
 	window.deleteSignal = async (id) => {
-		if (confirm("Delete signal?")) {
+		const ok = await window.UiPrimitives.confirm({
+			title: "Delete Mapped Signal",
+			message: "Delete this mapped signal?",
+			confirmText: "Delete",
+			variant: "danger",
+		});
+		if (ok) {
 			const res = await window.api.deleteMappedSignal(id);
 			if (res.success) {
 				loadMappedSignalsForCal();
@@ -3800,7 +3849,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				10,
 			);
 			if (isNaN(read_register) || read_register < 0 || read_register > 49999)
-				return window.showStatus("Read Register must be between 0 and 49999.");
+				return window.showStatus("Read Register must be between 0 and 49999.", { type: "error" });
 
 			let cal_scale_reg = null;
 			let cal_offset_reg = null;
@@ -3825,6 +3874,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				if (isNaN(cal_scale_reg) || cal_scale_reg < 0 || cal_scale_reg > 49999)
 					return window.showStatus(
 						"Scale Register must be between 0 and 49999.",
+						{ type: "error" },
 					);
 				if (
 					isNaN(cal_offset_reg) ||
@@ -3833,6 +3883,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				)
 					return window.showStatus(
 						"Offset Register must be between 0 and 49999.",
+						{ type: "error" },
 					);
 				if (
 					isNaN(cal_deadzone_reg) ||
@@ -3841,6 +3892,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				)
 					return window.showStatus(
 						"Deadzone Register must be between 0 and 49999.",
+						{ type: "error" },
 					);
 			}
 
@@ -3859,7 +3911,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			};
 
 			if (isNaN(signal.device_id))
-				return window.showStatus("Please select a valid device.");
+				return window.showStatus("Please select a valid device.", { type: "error" });
 
 			let res = id
 				? await window.api.updateMappedSignal({ ...signal, id })
@@ -3869,7 +3921,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				loadMappedSignalsForCal();
 				renderManualDashboard();
 			} else {
-				window.showStatus("Error: " + res.error, true);
+				window.showStatus("Error: " + res.error, { type: "error" });
 			}
 		});
 
@@ -3920,11 +3972,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	const addPointRow = (xVal = "", yVal = "") => {
 		const div = document.createElement("div");
-		div.style.marginBottom = "5px";
+		div.className = "cal-point-row";
 		div.innerHTML = `
-			<input type="number" step="any" class="pt-x" placeholder="Expected (X)" value="${xVal}" style="width: 100px;">
-			<input type="number" step="any" class="pt-y" placeholder="Actual (Y)" value="${yVal}" style="width: 100px;">
-			<button onclick="this.parentElement.remove()">X</button>
+			<input type="number" step="any" class="form-control cal-point-input pt-x" placeholder="Expected (X)" value="${xVal}">
+			<input type="number" step="any" class="form-control cal-point-input pt-y" placeholder="Actual (Y)" value="${yVal}">
+			<button type="button" class="btn btn-icon btn-danger-outline" aria-label="Remove data point" title="Remove data point" onclick="this.parentElement.remove()">${window.UiIcons.iconHtml("x", { size: 12 })}</button>
 		`;
 		ptsContainer.appendChild(div);
 		pointsCount++;
@@ -3938,7 +3990,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 	/**
 	 * Shared helper that validates all visible calibration point inputs and
-	 * highlights invalid ones with a red outline.
+	 * highlights invalid ones with .input-invalid.
 	 * Returns { xs, ys } on success, or null when validation fails so callers
 	 * can bail out early.
 	 */
@@ -3950,25 +4002,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 		// Reset previous error styling
 		[...xInputs, ...yInputs].forEach((el) => {
-			el.style.outline = "";
-			el.style.borderColor = "";
+			el.classList.remove("input-invalid");
 		});
 
-		const xs = xInputs.map((el, idx) => {
+		const xs = xInputs.map((el) => {
 			const v = parseFloat(el.value);
 			if (el.value.trim() === "" || isNaN(v)) {
-				el.style.outline = "2px solid #dc3545";
-				el.style.borderColor = "#dc3545";
+				el.classList.add("input-invalid");
 				hasError = true;
 			}
 			return v;
 		});
 
-		const ys = yInputs.map((el, idx) => {
+		const ys = yInputs.map((el) => {
 			const v = parseFloat(el.value);
 			if (el.value.trim() === "" || isNaN(v)) {
-				el.style.outline = "2px solid #dc3545";
-				el.style.borderColor = "#dc3545";
+				el.classList.add("input-invalid");
 				hasError = true;
 			}
 			return v;
@@ -3977,6 +4026,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 		if (hasError || xs.length < 2) {
 			window.showStatus(
 				"Please fill in at least 2 valid numeric data points (highlighted in red).",
+				{ type: "error" },
 			);
 			return null;
 		}
@@ -3993,40 +4043,47 @@ document.addEventListener("DOMContentLoaded", async () => {
 			const { xs, ys } = points;
 
 			// Linear Regression y = mx + c using simple-statistics
-			const { m, c } = await window.api.linearRegression(
-				xs.map((x, i) => [x, ys[i]]),
+			const res = await window.api.linearRegression(
+				xs.map((x, i) => ({ x, y: ys[i] })),
 			);
+			if (!res || !res.success) {
+				window.showStatus(
+					`Line calculation failed: ${res && res.error ? res.error : "unknown error"}`,
+					{ type: "error" },
+				);
+				return;
+			}
 
-			document.getElementById("cal-calc-m").value = m.toFixed(5);
-			document.getElementById("cal-calc-c").value = c.toFixed(5);
+			document.getElementById("cal-calc-m").value = res.m.toFixed(4);
+			document.getElementById("cal-calc-c").value = res.c.toFixed(4);
 		});
 
 	document
 		.getElementById("btn-cal-zero")
 		.addEventListener("click", async () => {
 			if (!currentActiveSignal)
-				return window.showStatus("Select a signal first.");
+				return window.showStatus("Select a signal first.", { type: "warning" });
 			const res = await window.api.performCalibration({
 				id: currentActiveSignal.id,
 				scale: 1.0,
 				offset: 0.0,
 				deadzone: 0.0,
 			});
-			if (res.success) window.showStatus("Device Zeroed!");
+			if (res.success) window.showStatus("Device Zeroed!", { type: "success" });
 		});
 
 	document
 		.getElementById("btn-cal-program")
 		.addEventListener("click", async () => {
 			if (!currentActiveSignal)
-				return window.showStatus("Select a signal first.");
+				return window.showStatus("Select a signal first.", { type: "warning" });
 
 			const m = parseFloat(document.getElementById("cal-calc-m").value);
 			const c = parseFloat(document.getElementById("cal-calc-c").value);
 			const dz = parseFloat(document.getElementById("cal-input-dz").value);
 
 			if (isNaN(m) || isNaN(c) || isNaN(dz))
-				return window.showStatus("Invalid m, c, or deadzone values.");
+				return window.showStatus("Invalid m, c, or deadzone values.", { type: "error" });
 
 			/*
 			 * Validate data points before sending to main process.
@@ -4047,7 +4104,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 			});
 
 			if (res.success) {
-				window.showStatus("Successfully programmed and handshaked!");
+				window.showStatus("Successfully programmed and handshaked!", { type: "success" });
 				// 2. Audit Log
 				await window.api.saveCalibrationHistory({
 					signal_label: currentActiveSignal.label,
@@ -4058,7 +4115,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 				});
 				loadCalibrationHistoryForSignal(currentActiveSignal.label);
 			} else {
-				window.showStatus("Error programming: " + res.error, true);
+				window.showStatus("Error programming: " + res.error, { type: "error" });
 			}
 		});
 
@@ -4069,11 +4126,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 		ul.innerHTML = "";
 		history.forEach((h) => {
 			const li = document.createElement("li");
-			li.style.marginBottom = "8px";
-			li.style.cursor = "pointer";
-			li.style.color = "blue";
-			li.textContent = `[${h.timestamp}] m:${h.m_value.toFixed(4)}, c:${h.c_value.toFixed(4)}, dz:${h.deadzone.toFixed(4)}`;
-			li.onclick = () => {
+			const btn = document.createElement("button");
+			btn.type = "button";
+			btn.className = "cal-history-item tabular-nums";
+			btn.textContent = `[${h.timestamp}] m:${h.m_value.toFixed(4)}, c:${h.c_value.toFixed(4)}, dz:${h.deadzone.toFixed(4)}`;
+			btn.addEventListener("click", () => {
 				document.getElementById("cal-calc-m").value = h.m_value;
 				document.getElementById("cal-calc-c").value = h.c_value;
 				document.getElementById("cal-input-dz").value = h.deadzone;
@@ -4084,7 +4141,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 						addPointRow(pt.expected, pt.actual);
 					}
 				}
-			};
+			});
+			li.appendChild(btn);
 			ul.appendChild(li);
 		});
 	};

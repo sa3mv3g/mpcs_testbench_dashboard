@@ -592,7 +592,7 @@ describe("executeMacroPlan", () => {
 		expect(result.failed.length).toBeGreaterThan(0);
 		expect(deps.showStatus).toHaveBeenLastCalledWith(
 			expect.stringContaining("offline"),
-			true,
+			{ type: "warning" },
 		);
 	});
 

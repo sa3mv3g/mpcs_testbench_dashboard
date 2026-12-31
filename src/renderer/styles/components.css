@@ -1,0 +1,538 @@
+/* components.css — tabs, generic modal shell, modal primitives, banners, legacy controls
+ * Zero-build modular stylesheet (ADR 0004 / plans/ui-design-system-plan.md Phase 1).
+ * Load order: tokens.css → base.css → components.css → views.css. */
+
+/* ── Tab strip (flexbox; legacy float:left removed) ───────────────── */
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  overflow-x: auto;
+  border: 1px solid var(--border-default);
+  background-color: var(--color-slate-200);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.tabs button {
+  flex: 0 0 auto;
+  background-color: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  outline: none;
+  cursor: pointer;
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-sans);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.tabs button:hover {
+  background-color: var(--color-slate-300);
+  color: var(--text-primary);
+}
+
+.tabs button.active {
+  background-color: var(--bg-surface);
+  border-bottom-color: var(--color-brand-700);
+  color: var(--color-brand-700);
+  font-weight: 600;
+}
+
+.tabs button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+    .tab-content {
+      display: none;
+      padding: var(--space-5);
+      border: 1px solid var(--border-default);
+      border-top: none;
+      background-color: var(--bg-surface);
+      border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+      margin-bottom: var(--space-5);
+    }
+
+    .panel-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: var(--space-4);
+      box-sizing: border-box;
+    }
+
+    .panel-card--spaced {
+      margin-bottom: var(--space-5);
+    }
+
+/* Legacy hook class: retained for E2E / layout selectors only. All visuals come from .btn. */
+.action-btn {
+  cursor: pointer;
+}
+
+    .control-group {
+      margin-bottom: 15px;
+    }
+
+    .control-row {
+      margin-bottom: 10px;
+    }
+
+    .control-label {
+      font-weight: bold;
+      display: inline-block;
+      width: 100px;
+    }
+
+    .control-label--inline {
+      width: auto;
+      margin-right: 5px;
+    }
+
+    .control-label--spaced {
+      margin-left: 15px;
+    }
+
+    /* Modal Styles (ADR 0004 §3.3; visibility via .is-open, z-index via ModalStack) */
+    .modal-overlay.is-open {
+      display: flex;
+    }
+    .modal-header,
+    .modal-body,
+    .modal-footer {
+      box-sizing: border-box;
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+    }
+    .modal-body {
+      font-size: var(--text-base);
+      color: var(--text-secondary);
+    }
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: var(--space-2);
+      margin-top: var(--space-5);
+    }
+    .modal-close {
+      flex: 0 0 auto;
+    }
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.6);
+      z-index: 10000;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+      box-sizing: border-box;
+      overflow-y: auto;
+    }
+    .modal-content {
+      background: #fff;
+      padding: 24px 28px;
+      border-radius: 8px;
+      width: 480px;
+      max-width: 90%;
+      max-height: calc(100vh - 48px);
+      overflow-y: auto;
+      box-sizing: border-box;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .session-hw-notice {
+      position: fixed;
+      right: 16px;
+      bottom: 80px;
+      max-width: 420px;
+      z-index: 2002;
+      background: #fef3c7;
+      border: 1px solid #f59e0b;
+      color: #78350f;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .session-hw-notice[hidden] { display: none; }
+    .session-hw-notice-dismiss {
+      float: right;
+      margin: -4px -6px 0 8px;
+    }
+
+    /* ── In-app confirm / choice dialog (#modal-app-dialog) ── */
+    .modal-content--dialog {
+      width: 440px;
+    }
+    .app-dialog-header {
+      justify-content: flex-start;
+      margin-bottom: var(--space-2);
+    }
+    .app-dialog-icon {
+      display: inline-flex;
+      color: var(--color-warning-700);
+    }
+    .app-dialog-overlay[data-variant="danger"] .app-dialog-icon {
+      color: var(--color-danger-700);
+    }
+    .app-dialog-overlay[data-variant="primary"] .app-dialog-icon {
+      color: var(--color-info-700);
+    }
+    .app-dialog-message {
+      margin: 0;
+      white-space: pre-line;
+      line-height: var(--leading-relaxed);
+    }
+    .app-dialog-actions {
+      flex-wrap: wrap;
+    }
+
+    /* ── Typed bottom status bar (data-status-type + status-* classes, never inline background) ── */
+    #bottom-status-bar[data-status-type="info"],
+    #bottom-status-bar.status-info {
+      background: var(--color-slate-800);
+      color: var(--color-slate-50);
+    }
+    #bottom-status-bar[data-status-type="success"],
+    #bottom-status-bar.status-success {
+      background: var(--color-success-700);
+      color: var(--color-white);
+    }
+    #bottom-status-bar[data-status-type="warning"],
+    #bottom-status-bar.status-warning {
+      background: var(--color-warning-500);
+      color: var(--color-slate-900);
+    }
+    #bottom-status-bar[data-status-type="error"],
+    #bottom-status-bar.status-error {
+      background: var(--color-danger-700);
+      color: var(--color-white);
+    }
+    .modal-title {
+      font-size: var(--text-xl);
+      font-weight: 700;
+      color: var(--color-brand-700);
+      margin-top: 0;
+      margin-bottom: 6px;
+    }
+    .modal-subtitle {
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+      margin-bottom: 18px;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    /* Post-Recording & About Modal layouts */
+    .post-rec-summary-box {
+      background: var(--bg-surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: var(--space-3);
+      margin-bottom: 18px;
+      font-size: var(--text-sm);
+      color: var(--text-primary);
+    }
+    .post-rec-row {
+      margin-bottom: var(--space-1);
+    }
+    .post-rec-row:last-child {
+      margin-bottom: 0;
+    }
+    .post-rec-edit-wrap {
+      margin-bottom: 14px;
+      font-size: var(--text-sm);
+    }
+    .post-rec-export-label {
+      font-weight: 700;
+      font-size: var(--text-base);
+      margin-bottom: 10px;
+      color: var(--text-primary);
+    }
+    .post-rec-export-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .post-rec-export-btn {
+      flex: 1;
+    }
+    .post-rec-actions {
+      margin-top: 15px;
+    }
+
+    .modal-content--about {
+      max-width: 440px;
+      text-align: center;
+      padding: 28px 24px;
+      position: relative;
+    }
+    .about-app-icon {
+      width: 96px;
+      height: 96px;
+      border-radius: 20px;
+      box-shadow: var(--shadow-md);
+      margin-bottom: var(--space-3);
+    }
+    .about-title {
+      margin: 0 0 var(--space-1) 0;
+      color: var(--color-brand-700);
+      font-size: var(--text-2xl);
+    }
+    .about-version {
+      font-size: var(--text-base);
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
+    }
+    .about-company-block {
+      border-top: 1px solid var(--border-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: var(--space-4) 0;
+      margin: 14px 0;
+      font-size: var(--text-base);
+      line-height: var(--leading-relaxed);
+      color: var(--text-primary);
+    }
+    .about-logo-wrap {
+      margin-bottom: 10px;
+    }
+    .about-company-name {
+      font-weight: 700;
+      color: var(--text-primary);
+      font-size: var(--text-md);
+    }
+    .about-website {
+      margin-top: 6px;
+    }
+    .about-website .external-link {
+      font-weight: 500;
+    }
+    .about-desc {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      margin-bottom: var(--space-5);
+    }
+    .about-actions {
+      display: flex;
+      justify-content: center;
+    }
+    .about-close-btn {
+      min-width: 100px;
+    }
+
+/* ── Keyboard focus for tab strip (overrides outline:none above) ── */
+.tabs button:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+
+/* ══════════════════════════════════════════════════════════════════
+ * Unified .btn primitive family (ADR 0004 / plan §3.1)
+ * ══════════════════════════════════════════════════════════════════ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  user-select: none;
+  text-decoration: none;
+  background-color: var(--color-slate-50);
+  color: var(--color-slate-700);
+  transition: background-color var(--transition-fast),
+              border-color var(--transition-fast),
+              color var(--transition-fast),
+              box-shadow var(--transition-fast),
+              transform 60ms ease;
+}
+
+/* Sizes */
+.btn-md { min-height: 32px; padding: 6px 12px; font-size: var(--text-base); }
+.btn-sm { min-height: 26px; padding: 4px 10px; font-size: var(--text-sm); }
+.btn-lg { min-height: 40px; padding: 8px 18px; font-size: var(--text-md); }
+.btn-icon { width: 28px; height: 28px; min-height: 28px; padding: 0; }
+
+/* Primary — brand actions */
+.btn-primary { background-color: var(--color-brand-700); border-color: var(--color-brand-700); color: var(--color-white); }
+.btn-primary:hover:not(:disabled) { background-color: var(--color-brand-800); border-color: var(--color-brand-800); }
+.btn-primary:active:not(:disabled) { background-color: var(--color-brand-900); border-color: var(--color-brand-900); transform: translateY(1px); }
+
+/* Secondary — neutral actions */
+.btn-secondary { background-color: var(--color-slate-50); border-color: var(--color-slate-300); color: var(--color-slate-700); }
+.btn-secondary:hover:not(:disabled) { background-color: var(--color-slate-200); border-color: var(--color-slate-400); }
+.btn-secondary:active:not(:disabled) { background-color: var(--color-slate-300); transform: translateY(1px); }
+
+/* Success — execute / commit / export */
+.btn-success { background-color: var(--color-success-700); border-color: var(--color-success-700); color: var(--color-white); }
+.btn-success:hover:not(:disabled) { background-color: var(--color-success-800); border-color: var(--color-success-800); }
+.btn-success:active:not(:disabled) { background-color: #14532d; border-color: #14532d; transform: translateY(1px); }
+
+/* Warning — caution / interrupt (dark ink for AAA contrast) */
+.btn-warning { background-color: var(--color-warning-500); border-color: var(--color-warning-500); color: var(--color-slate-900); }
+.btn-warning:hover:not(:disabled) { background-color: var(--color-warning-600); border-color: var(--color-warning-600); }
+.btn-warning:active:not(:disabled) { background-color: var(--color-warning-700); border-color: var(--color-warning-700); color: var(--color-white); transform: translateY(1px); }
+
+/* Danger — destructive / stop / live record */
+.btn-danger { background-color: var(--color-danger-600); border-color: var(--color-danger-600); color: var(--color-white); }
+.btn-danger:hover:not(:disabled) { background-color: var(--color-danger-700); border-color: var(--color-danger-700); }
+.btn-danger:active:not(:disabled) { background-color: var(--color-danger-800); border-color: var(--color-danger-800); transform: translateY(1px); }
+
+/* Ghost — low-emphasis */
+.btn-ghost { background-color: transparent; border-color: transparent; color: var(--color-slate-600); }
+.btn-ghost:hover:not(:disabled) { background-color: var(--color-slate-100); color: var(--color-slate-900); }
+.btn-ghost:active:not(:disabled) { background-color: var(--color-slate-200); transform: translateY(1px); }
+
+/* Danger outline — row-level delete / remove */
+.btn-danger-outline { background-color: var(--color-white); border-color: var(--color-danger-200); color: var(--color-danger-800); }
+.btn-danger-outline:hover:not(:disabled) { background-color: var(--color-danger-50); border-color: var(--color-danger-600); }
+.btn-danger-outline:active:not(:disabled) { background-color: var(--color-danger-100); transform: translateY(1px); }
+
+/* Toggle — stateful (.active set by JS) */
+.btn-toggle { background-color: var(--color-slate-200); border-color: var(--color-slate-300); color: var(--color-slate-600); }
+.btn-toggle:hover:not(:disabled) { background-color: var(--color-slate-300); }
+.btn-toggle:active:not(:disabled) { transform: translateY(1px); }
+.btn-toggle.active { background-color: var(--color-teal-700); border-color: var(--color-teal-800); color: var(--color-white); }
+.btn-toggle--amber.active { background-color: var(--color-warning-700); border-color: var(--color-warning-700); color: var(--color-white); }
+
+/* Universal focus / disabled rules */
+.btn:focus-visible,
+.tabs button:focus-visible,
+.interlock-tab:focus-visible,
+.v2-macro-btn:focus-visible,
+.v2-macro-header:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+/* Icons inside buttons */
+.ui-icon {
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+  pointer-events: none;
+}
+
+/* Icon-only button cluster inside row actions */
+.btn-row-actions {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+/* ── Tabular numerals for live readouts (plan §2.3) ───────────────── */
+.tabular-nums,
+#recording-timer,
+#recording-sample-count,
+#seq-elapsed-time,
+#seq-step-count-lbl,
+#seq-watchdog-text,
+#cal-active-m,
+#cal-active-c,
+#cal-active-dz,
+#cal-history-list,
+#interlock-rules-count,
+#macro-panel-summary,
+.dip-bit {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Forms: unified control chrome (plan §3.5) ────────────────────── */
+.form-control,
+.form-select {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 5px 10px;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+.form-control:hover:not(:disabled),
+.form-select:hover:not(:disabled) { border-color: var(--border-strong); }
+.form-control:focus,
+.form-select:focus {
+  outline: none;
+  border-color: var(--color-brand-700);
+  background: var(--bg-surface);
+  box-shadow: var(--focus-ring);
+}
+.form-control.input-invalid,
+.form-select.input-invalid {
+  border-color: var(--color-danger-600);
+  background: var(--color-danger-50);
+}
+
+/* ── Tables: unified .data-table (plan §3.5) ──────────────────────── */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+}
+.data-table th,
+.data-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: middle;
+}
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-slate-100);
+  color: var(--color-slate-700);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  text-transform: none;
+  z-index: var(--z-sticky);
+}
+.data-table tbody tr:nth-child(even) { background: var(--color-slate-50); }
+.data-table tbody tr:hover { background: var(--color-brand-50); }
+.data-table tbody tr.selected,
+.data-table tbody tr[aria-selected="true"] { background: var(--color-brand-100); font-weight: 600; }
+.data-table td.empty,
+.data-table .empty-hint { color: var(--text-muted); }
