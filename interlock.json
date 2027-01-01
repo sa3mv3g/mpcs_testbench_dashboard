@@ -1,0 +1,983 @@
+{
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-31T10:03:40.156Z",
+  "appVersion": "1.14.0",
+  "rules": [
+    {
+      "name": "DJ Close Coil 1 -> DJ_FB (V2)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "O-00",
+      "trigger_edge": "falling",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-35",
+          "value": 1,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-00 (DJ) -> I-35 (DJ_FB)"
+    },
+    {
+      "name": "DJ Close Coil 2 -> DJ_FB (V2)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "O-04",
+      "trigger_edge": "falling",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-35",
+          "value": 1,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-04 (DJ redundant) -> I-35 (DJ_FB)"
+    },
+    {
+      "name": "DJ Close Coil 1 -> DJ_NO1 & CHBA (V3)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "O-00",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-60",
+          "value": 1,
+          "onFallingValue": 0
+        },
+        {
+          "tag": "I-71",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "O-00 (DJ) -> I-60 (DJ_NO1) & I-71 (CHBA)"
+    },
+    {
+      "name": "DJ Close Coil 2 -> DJ_NO1 & CHBA (V3)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "O-04",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-60",
+          "value": 1,
+          "onFallingValue": 0
+        },
+        {
+          "tag": "I-71",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "O-04 (DJ redundant) -> I-60 (DJ_NO1) & I-71 (CHBA)"
+    },
+    {
+      "name": "Compressor C101/C103 Feedback",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-08",
+      "trigger_edge": "falling",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-18",
+          "value": 1,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-08 (C101/C103) -> I-18 (C101_3FB)"
+    },
+    {
+      "name": "Oil Cooler Blower C107 Feedback & QVRH",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-05",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-66",
+          "value": 0,
+          "onFallingValue": 1
+        },
+        {
+          "tag": "I-04",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-05 (C107) LOW -> I-66 (C107_FB)=1, I-04 (QVRH)=1; HIGH -> 0"
+    },
+    {
+      "name": "TM Blower 2 C106 Feedback & QVTM2 (V2)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "O-06",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-56",
+          "value": 0,
+          "onFallingValue": 1
+        },
+        {
+          "tag": "I-03",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-06 (C106) LOW -> I-56 (C106_FB)=1, I-03 (QVTM2)=1; HIGH -> 0"
+    },
+    {
+      "name": "TM Blower 2 C106 Feedback & QVTM2 (V3)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "O-06",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-17",
+          "value": 0,
+          "onFallingValue": 1
+        },
+        {
+          "tag": "I-03",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "V3 O-06 (C106) LOW -> I-17 (C106_FB)=1, I-03 (QVTM2)=1; HIGH -> 0"
+    },
+    {
+      "name": "TM Blower 1 C105 Feedback & QVTM1",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-07",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-23",
+          "value": 0,
+          "onFallingValue": 1
+        },
+        {
+          "tag": "I-02",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-07 (C105) LOW -> I-23 (C105_FB)=1, I-02 (QVTM1)=1; HIGH -> 0"
+    },
+    {
+      "name": "Reverser Forward J_FOR -> J1_J2_FOR",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-10",
+      "trigger_edge": "falling",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-28",
+          "value": 1,
+          "onFallingValue": 1
+        },
+        {
+          "tag": "I-36",
+          "value": 0,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "O-10 (J1,J2 FOR) LOW latches I-28=1 and clears I-36=0"
+    },
+    {
+      "name": "Reverser Reverse J_REV -> J1_J2_REV",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-11",
+      "trigger_edge": "falling",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-36",
+          "value": 1,
+          "onFallingValue": 1
+        },
+        {
+          "tag": "I-28",
+          "value": 0,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "O-11 (J1,J2 REV) LOW latches I-36=1 and clears I-28=0"
+    },
+    {
+      "name": "CTF Traction Drum Position",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-12",
+      "trigger_edge": "falling",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-31",
+          "value": 1,
+          "onFallingValue": 1
+        },
+        {
+          "tag": "I-33",
+          "value": 0,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "O-12 (CTF RUN) LOW latches I-31=1 and clears I-33=0"
+    },
+    {
+      "name": "Line Contactors L1-L3 Feedback (V2)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "O-26",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-61",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-26 (L1-3) LOW -> I-61 (L1 TO L6_FB)=1; HIGH -> 0"
+    },
+    {
+      "name": "Line Contactors L4-L6 Feedback (V2)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "O-27",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-61",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-27 (L4-6) LOW -> I-61 (L1 TO L6_FB)=1; HIGH -> 0"
+    },
+    {
+      "name": "Line Contactors L1-L3 Feedback (V3)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "O-26",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-25",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "V3 O-26 (L1-3) LOW -> I-25 (L1_FB)=1; HIGH -> 0"
+    },
+    {
+      "name": "Line Contactors L4-L6 Feedback (V3)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "O-27",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-25",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "V3 O-27 (L4-6) LOW -> I-25 (L1_FB)=1; HIGH -> 0"
+    },
+    {
+      "name": "CTF Dynamic Brake Drum Position",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-13",
+      "trigger_edge": "rising",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-33",
+          "value": 1,
+          "onFallingValue": null
+        },
+        {
+          "tag": "I-31",
+          "value": 0,
+          "onFallingValue": null
+        }
+      ],
+      "enabled": true,
+      "notes": "O-13 (CTF BRK) latches I-33=1 and clears I-31=0"
+    },
+    {
+      "name": "DBR Contactor C145 Feedback",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-15",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-68",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "O-15 (C145) -> I-68 (C 145 N/O)"
+    },
+    {
+      "name": "ARNO C118 N/C (O-01 -> I-63, I-01 & I-71)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-01",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        { "tag": "I-63", "value": 1, "onFallingValue": 0 },
+        { "tag": "I-01", "value": 0, "onFallingValue": null },
+        { "tag": "I-71", "value": 1, "onFallingValue": null }
+      ],
+      "enabled": true,
+      "notes": "O-01 LOW -> I-63=0; O-01 HIGH -> I-63=1, I-01=0, I-71=1"
+    },
+    {
+      "name": "Notch-Up GR-0 Drop (O-14 -> I-19)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-14",
+      "trigger_edge": "falling",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-19",
+          "value": 0,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "O-14 (VE UP) LOW -> I-19 (GR-0)=0 (left Notch 0)"
+    },
+    {
+      "name": "Notch-Up Step Pulse (O-14 -> I-24 & I-16)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-14",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-24",
+          "value": 1,
+          "onFallingValue": 0
+        },
+        {
+          "tag": "I-16",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-14 (VE UP) LOW -> I-24=0, I-16=1 (between notches); HIGH -> I-24=1, I-16=0 (seated)"
+    },
+    {
+      "name": "Notch-Down Step Pulse (O-16 -> I-24 & I-16)",
+      "rule_type": "O_TO_I",
+      "hardware_version": "all",
+      "source_tag": "O-16",
+      "trigger_edge": "both",
+      "bidirectional": false,
+      "targets": [
+        {
+          "tag": "I-24",
+          "value": 1,
+          "onFallingValue": 0
+        },
+        {
+          "tag": "I-16",
+          "value": 0,
+          "onFallingValue": 1
+        }
+      ],
+      "enabled": true,
+      "notes": "O-16 (VE DN) LOW -> I-24=0, I-16=1 (between notches); HIGH -> I-24=1, I-16=0 (seated)"
+    },
+    {
+      "name": "Redundant Input Pair: I-13 <-> I-96 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-13",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-96",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-21 <-> I-97 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-21",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-97",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-22 <-> I-98 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-22",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-98",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-25 <-> I-99 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-25",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-99",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-49 <-> I-100 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-49",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-100",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-50 <-> I-101 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-50",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-101",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-51 <-> I-102 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-51",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-102",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-52 <-> I-103 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-52",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-103",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-53 <-> I-104 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-53",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-104",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-54 <-> I-105 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-54",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-105",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-64 <-> I-106 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-64",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-106",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-63 <-> I-107 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-63",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-107",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-48 <-> I-108 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-48",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-108",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-15 <-> I-109 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-15",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-109",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-17 <-> I-110 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-17",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-110",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-65 <-> I-111 (V2)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v2",
+      "source_tag": "I-65",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-111",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V2)"
+    },
+    {
+      "name": "Redundant Input Pair: I-48 <-> I-96 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-48",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-96",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-49 <-> I-97 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-49",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-97",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-50 <-> I-98 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-50",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-98",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-51 <-> I-99 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-51",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-99",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-52 <-> I-100 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-52",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-100",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-53 <-> I-101 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-53",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-101",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-54 <-> I-102 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-54",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-102",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-55 <-> I-103 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-55",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-103",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-56 <-> I-104 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-56",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-104",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-57 <-> I-105 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-57",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-105",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-58 <-> I-106 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-58",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-106",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-59 <-> I-107 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-59",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-107",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-60 <-> I-108 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-60",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-108",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-61 <-> I-109 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-61",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-109",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-62 <-> I-110 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-62",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-110",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    },
+    {
+      "name": "Redundant Input Pair: I-63 <-> I-111 (V3)",
+      "rule_type": "I_TO_I",
+      "hardware_version": "v3",
+      "source_tag": "I-63",
+      "trigger_edge": "both",
+      "bidirectional": true,
+      "targets": [
+        {
+          "tag": "I-111",
+          "value": 1,
+          "onFallingValue": 0
+        }
+      ],
+      "enabled": true,
+      "notes": "Bidirectional redundant input pair (V3)"
+    }
+  ]
+}
